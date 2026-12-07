@@ -4,7 +4,7 @@
 
 - [ ] `ZDMContainer` 通过公开 umbrella header `ZDMediator.h` 导出。
 - [ ] 普通容器没有隐式读取 App 默认容器或 Mach-O 全局注册。
-- [ ] `ZDMLegacyContainer` 只用于兼容 `ZDMOneForAll`，没有改变旧宏的入口。
+- [ ] `ZDMDefaultContainer` 只用于兼容 `ZDMOneForAll`，没有改变旧宏的入口。
 - [ ] `broadcastPriority` 与服务解析 priority 分离。
 - [ ] Swift 导入名称稳定，`register`、`service`、`invalidate(completion:)` 可用。
 

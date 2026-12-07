@@ -4,7 +4,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 // 仅供旧外观使用的私有策略，共享 ZDMContainer 的实例级存储。
-@interface ZDMLegacyContainer : ZDMContainer
+@interface ZDMDefaultContainer : ZDMContainer
 #pragma mark - Set
 
 /// register implementer Class to map
