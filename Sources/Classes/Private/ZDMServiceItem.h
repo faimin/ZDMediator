@@ -20,6 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)clear;
 
+/// 转交真实对象而不触发回调，供作用域统一按序、去重清理。
+- (T _Nullable)detachObject;
+
 @end
 
 NS_ASSUME_NONNULL_END

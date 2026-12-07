@@ -44,3 +44,11 @@
 }
 
 @end
+
+// 测试宿主使用 Scene 生命周期，以便新 SDK 可以启动真实 XCTest 进程。
+@interface ZDExampleSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+
+@implementation ZDExampleSceneDelegate
+@end

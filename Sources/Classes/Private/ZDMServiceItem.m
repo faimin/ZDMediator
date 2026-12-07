@@ -28,6 +28,14 @@
     self.weakObj = nil;
 }
 
+- (id)detachObject {
+    // 清理所有权由容器接管，避免属性 setter 与容器各 dispose 一次。
+    id object = _strongObj ?: _weakObj;
+    _strongObj = nil;
+    _weakObj = nil;
+    return object;
+}
+
 #pragma mark - Getter
 
 - (id)obj {

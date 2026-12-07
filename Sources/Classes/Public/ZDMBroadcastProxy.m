@@ -9,12 +9,43 @@
 #import <objc/runtime.h>
 #import "ZDMOneForAll+Private.h"
 #import "ZDMServiceBox.h"
+#import "ZDMContainer+Private.h"
+#import "ZDMBroadcastProxy+Private.h"
+
+// 递归读取可选/必选实例方法，空容器也能保持完整参数与返回类型。
+static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector) {
+    for (NSNumber *required in @[@YES, @NO]) {
+        struct objc_method_description method = protocol_getMethodDescription(protocol, selector, required.boolValue, YES);
+        if (method.types) return [NSMethodSignature signatureWithObjCTypes:method.types];
+    }
+    unsigned int count = 0;
+    Protocol *__unsafe_unretained *parents = protocol_copyProtocolList(protocol, &count);
+    NSMethodSignature *signature = nil;
+    for (unsigned int i = 0; i < count && !signature; i++) signature = zdm_protocolSignature(parents[i], selector);
+    free(parents);
+    return signature;
+}
 
 @interface ZDMBroadcastProxy ()
 @property (atomic, strong) id<NSFastEnumeration> targetSet;
+@property (nonatomic, weak) ZDMContainer *container;
+@property (nonatomic, strong) Protocol *interfaceProtocol;
+@property (nonatomic, assign) BOOL containerTargets;
 @end
 
 @implementation ZDMBroadcastProxy
+
+- (instancetype)initWithContainer:(ZDMContainer *)container protocol:(Protocol *)protocol {
+    // NSProxy 的初始化仅配置本实例；不强持有容器或长期保存模块快照。
+    _container = container;
+    _interfaceProtocol = protocol;
+    _containerTargets = protocol != nil;
+    return self;
+}
+
+- (id<NSFastEnumeration>)zdm_targets {
+    return self.containerTargets ? [self.container zdm_initializedTargets] : self.targetSet;
+}
 
 - (void)dealloc {
     _targetSet = nil;
@@ -22,7 +53,10 @@
 }
 
 - (void)replaceTargetSet:(id<NSFastEnumeration>)targetSet {
+    // 自定义集合仅属于旧 App 代理；类型化作用域不能接收或保留外部目标。
+    if (self.interfaceProtocol) return;
     self.targetSet = targetSet;
+    self.containerTargets = NO; // 保留旧代理手动指定目标集合的行为。
 }
 
 - (BOOL)isProxy {
@@ -32,7 +66,8 @@
 #pragma mark - forward
 
 - (BOOL)conformsToProtocol:(Protocol *)aProtocol {
-    for (id obj in self.targetSet) {
+    if (self.interfaceProtocol && protocol_conformsToProtocol(self.interfaceProtocol, aProtocol)) return YES;
+    for (id obj in [self zdm_targets]) {
         if ([obj conformsToProtocol:aProtocol]) {
             return YES;
         }
@@ -41,7 +76,7 @@
 }
 
 - (BOOL)respondsToSelector:(SEL)aSelector {
-    for (id obj in self.targetSet) {
+    for (id obj in [self zdm_targets]) {
         if ([obj respondsToSelector:aSelector]) {
             return YES;
         } else if (object_isClass(obj) && [(Class)obj instancesRespondToSelector:aSelector]) {
@@ -52,8 +87,9 @@
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)sel {
+    if (self.interfaceProtocol) return zdm_protocolSignature(self.interfaceProtocol, sel);
     NSMethodSignature *signature = nil;
-    for (id obj in self.targetSet) {
+    for (id obj in [self zdm_targets]) {
         signature = [obj methodSignatureForSelector:sel];
         if (!signature) {
             // class, but SEL is instance selector
@@ -75,7 +111,17 @@
 }
 
 - (void)forwardInvocation:(NSInvocation *)invocation {
-    for (id obj in self.targetSet) {
+    ZDMContainer *container = self.container;
+    // 先把返回区按真实长度清零，确保无人响应时也有确定结果。
+    if (invocation.methodSignature.methodReturnLength) {
+        void *buffer = calloc(1, invocation.methodSignature.methodReturnLength);
+        [invocation setReturnValue:buffer];
+        free(buffer);
+    }
+    if (self.interfaceProtocol && (!container || ![container zdm_beginActivity])) return;
+    @try {
+    for (id obj in [self zdm_targets]) {
+        if (self.interfaceProtocol && ![container zdm_canDeliver]) break;
         SEL selector = invocation.selector;
         if ([obj respondsToSelector:selector]) {
             [invocation invokeWithTarget:obj];
@@ -92,40 +138,18 @@
             }
         }
     }
+    } @finally {
+        if (self.interfaceProtocol) [container zdm_endActivity];
+    }
 }
 
 #pragma mark - Private
 
 /// execute instance method for a class, create a instance if it is not exist
 - (void)_executeInstanceMethodWithCls:(Class)cls invocation:(NSInvocation *)invocation {
-    NSString *clsName = NSStringFromClass(cls);
-    if (!clsName) {
-        return;
-    }
-    ZDMOneForAll *mediator = ZDMOneForAll.shareInstance;
-    [mediator.lock lock];
-    id serviceInstance = mediator.instanceDict[clsName].obj;
-    [mediator.lock unlock];
-    if (serviceInstance && [serviceInstance respondsToSelector:invocation.selector]) {
-        [invocation invokeWithTarget:serviceInstance];
-        return;
-    }
-    
-    [mediator.lock lock];
-    NSString *protocolPriorityKey = mediator.registerClassDict[clsName].anyObject;
-    ZDMServiceBox *box = protocolPriorityKey ? mediator.registerInfoDict[protocolPriorityKey] : nil;
-    [mediator.lock unlock];
-    if (!box) {
-        return;
-    }
-    if (!box.autoInit) {
-        return;
-    }
-    // intilize service mediatory
-    serviceInstance = [ZDMOneForAll serviceWithName:box.protocolName priority:box.priority];
-    if (serviceInstance && [serviceInstance respondsToSelector:invocation.selector]) {
-        [invocation invokeWithTarget:serviceInstance];
-    }
+    // 已绑定代理只解析所属容器；旧独立代理的类目标保留默认容器兼容路径。
+    ZDMContainer *owner = self.container ?: ZDMOneForAll.shareInstance.defaultContainer;
+    id object = [owner zdm_instanceForClass:cls];
+    if ([object respondsToSelector:invocation.selector]) [invocation invokeWithTarget:object];
 }
-
 @end
