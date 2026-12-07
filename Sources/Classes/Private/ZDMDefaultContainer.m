@@ -1,12 +1,12 @@
 // 从既有实现提取 App 兼容策略；保留初始化、弱注册和移除历史语义。
 //
-//  ZDMLegacyContainer.m
+//  ZDMDefaultContainer.m
 //  ZDMediator
 //
 //  Created by Zero.D.Saber on 2024/7/2.
 //
 
-#import "ZDMLegacyContainer.h"
+#import "ZDMDefaultContainer.h"
 #import "ZDMBroadcastProxy+Private.h"
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
@@ -33,7 +33,7 @@ NS_INLINE NSString *zdmStoreKey(NSString *serviceName, NSNumber *priority) {
 /// 避免 zdm_willDispose 回调重入 mediator.lock。
 /// 调用方必须持有 mediator.lock。
 NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
-    ZDMLegacyContainer *mediator,
+    ZDMDefaultContainer *mediator,
     NSString *key,
     Class cls
 ) {
@@ -54,7 +54,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     return item;
 }
 
-@implementation ZDMLegacyContainer {
+@implementation ZDMDefaultContainer {
     ZDMBroadcastProxy *_legacyProxy;
     dispatch_once_t _registrationLoadToken;
     dispatch_once_t _proxyLoadToken;
@@ -80,7 +80,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 }
 
 - (void)_loadRegisterFromMacho {
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
     NSMutableDictionary<NSString *, ZDMServiceBox *> *storeMap = mediator.registerInfoDict;
     NSMutableDictionary<NSString *, NSMutableSet<NSString *> *> *clsMap = mediator.registerClassDict;
     NSMutableDictionary<NSString *, NSMutableOrderedSet<NSNumber *> *> *priorityDict = mediator.priorityDict;
@@ -240,7 +240,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
         return;
     }
 
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
     NSString *key = zdmStoreKey(serviceName, @(priority));
     NSObject *registrationToken = weakStore && !object_isClass(obj) ? [NSObject new] : nil;
     ZDMServiceItem *serviceItem = [ZDMServiceItem itemWithStrongObj:(weakStore ? nil : obj)
@@ -380,7 +380,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
     NSString *key = zdmStoreKey(serviceName, @(priority));
 
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
     [mediator.lock lock];
     ZDMServiceBox *serviceBox = mediator.registerInfoDict[key];
     if (!serviceBox) {
@@ -454,7 +454,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 - (NSOrderedSet<Class> *)allRegisterClasses {
     [self _loadRegisterIfNeed];
 
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
     [mediator.lock lock];
     NSArray<ZDMServiceBox *> *serviceBoxs = mediator.registerInfoDict.allValues.copy;
     [mediator.lock unlock];
@@ -526,7 +526,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     [self _loadRegisterIfNeed];
 
     NSString *serviceName = NSStringFromProtocol(protocol);
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
     [mediator.lock lock];
     NSMutableOrderedSet<NSNumber *> *orderSet = mediator.priorityDict[serviceName];
     [mediator.lock unlock];
@@ -568,7 +568,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
     [self _loadRegisterIfNeed];
 
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
     [mediator.lock lock];
     NSOrderedSet<ZDMEventResponder *> *responders = mediator.serviceResponderDict[eventId].copy;
     [mediator.lock unlock];
@@ -607,7 +607,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
     [self _loadRegisterIfNeed];
 
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
     NSString *eventId = NSStringFromSelector(selector);
     [mediator.lock lock];
     NSMutableOrderedSet<ZDMEventResponder *> *set = mediator.serviceResponderDict[eventId];
@@ -647,7 +647,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
     [self _loadRegisterIfNeed];
 
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
     NSMutableArray *results = @[].mutableCopy;
 
     NSArray<NSString *> *registerClsNames = nil;
@@ -705,7 +705,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
         return;
     }
 
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
     NSMutableOrderedSet<ZDMEventResponder *> *orderSet = mediator.serviceResponderDict[eventKey];
     if (!orderSet) {
         orderSet = [[NSMutableOrderedSet alloc] init];
@@ -749,7 +749,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
     [self _loadRegisterIfNeed];
 
-    ZDMLegacyContainer *mediator = self;
+    ZDMDefaultContainer *mediator = self;
 
     [mediator.lock lock];
     NSOrderedSet<NSNumber *> *prioritySet = mediator.priorityDict[serviceName].copy;

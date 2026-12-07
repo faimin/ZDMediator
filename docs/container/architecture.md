@@ -41,4 +41,4 @@ Active -> Invalidating -> Invalidated
 
 ## 兼容容器与析构兜底
 
-App 默认容器使用 `ZDMLegacyContainer`，保留旧 API 的历史语义。普通容器显式失效是房间清理的可靠入口；若调用方忘记失效，`dealloc` 仍会在所属队列执行一次兜底清理。析构兜底不会捕获容器自身，也不会在显式失效后重复调用 dispose。
+App 默认容器使用 `ZDMDefaultContainer`，保留旧 API 的历史语义。普通容器显式失效是房间清理的可靠入口；若调用方忘记失效，`dealloc` 仍会在所属队列执行一次兜底清理。析构兜底不会捕获容器自身，也不会在显式失效后重复调用 dispose。
