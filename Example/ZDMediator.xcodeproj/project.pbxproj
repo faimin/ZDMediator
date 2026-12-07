@@ -32,6 +32,11 @@
 		C28B548A2E42062100AFE1E5 /* ZDUnregisterServiceTest.m in Sources */ = {isa = PBXBuildFile; fileRef = C28B54842E42062100AFE1E5 /* ZDUnregisterServiceTest.m */; };
 		DA26B1852D24DCA800275688 /* Test.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA26B1842D24DCA800275688 /* Test.swift */; };
 		E71BCAA0CD1D2CF53610451B /* Pods_ZDMediator_Tests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D93062865AF6D43151EBB7C3 /* Pods_ZDMediator_Tests.framework */; };
+		4DFD2CB1E0BDC6B63C99B22B /* ZDMLegacyCompatibilityTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 729BC8978A70C52B701A3562 /* ZDMLegacyCompatibilityTests.m */; };
+		BDE3E46E8B845AC4D62414EE /* ZDMContainerIsolationTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 9A66668C208938A3D6747BA9 /* ZDMContainerIsolationTests.m */; };
+		F6926705348734BADD6E19B0 /* ZDMContainerBroadcastTests.m in Sources */ = {isa = PBXBuildFile; fileRef = FB6D0743A105788469A976C8 /* ZDMContainerBroadcastTests.m */; };
+		7D0FF5B27364A33BFE1B1699 /* ZDMContainerInvalidationTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 6628D540993215325072F316 /* ZDMContainerInvalidationTests.m */; };
+		F779365B0A14798E4F7DFC37 /* ZDMContainerSwiftImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFAB4015F1186D7A646B147E /* ZDMContainerSwiftImportTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -91,6 +96,11 @@
 		DA26B1832D24DCA700275688 /* ZDMediator_Tests-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "ZDMediator_Tests-Bridging-Header.h"; sourceTree = "<group>"; };
 		DA26B1842D24DCA800275688 /* Test.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Test.swift; sourceTree = "<group>"; };
 		E25D135A9E653646EC1F4E93 /* LICENSE */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = LICENSE; path = ../LICENSE; sourceTree = "<group>"; };
+		729BC8978A70C52B701A3562 /* ZDMLegacyCompatibilityTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZDMLegacyCompatibilityTests.m; sourceTree = "<group>"; };
+		9A66668C208938A3D6747BA9 /* ZDMContainerIsolationTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZDMContainerIsolationTests.m; sourceTree = "<group>"; };
+		FB6D0743A105788469A976C8 /* ZDMContainerBroadcastTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZDMContainerBroadcastTests.m; sourceTree = "<group>"; };
+		6628D540993215325072F316 /* ZDMContainerInvalidationTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZDMContainerInvalidationTests.m; sourceTree = "<group>"; };
+		DFAB4015F1186D7A646B147E /* ZDMContainerSwiftImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZDMContainerSwiftImportTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -242,6 +252,11 @@
 		C28B54852E42062100AFE1E5 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				729BC8978A70C52B701A3562 /* ZDMLegacyCompatibilityTests.m */,
+				9A66668C208938A3D6747BA9 /* ZDMContainerIsolationTests.m */,
+				FB6D0743A105788469A976C8 /* ZDMContainerBroadcastTests.m */,
+				6628D540993215325072F316 /* ZDMContainerInvalidationTests.m */,
+				DFAB4015F1186D7A646B147E /* ZDMContainerSwiftImportTests.swift */,
 				C28B54802E42062100AFE1E5 /* ZDAllTests.m */,
 				C28B54812E42062100AFE1E5 /* ZDBroadcastTest.m */,
 				C28B54822E42062100AFE1E5 /* ZDDispatchTest.m */,
@@ -433,6 +448,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				C224A76C2A6BAC84004295EB /* ZDCat.m in Sources */,
+				4DFD2CB1E0BDC6B63C99B22B /* ZDMLegacyCompatibilityTests.m in Sources */,
+				BDE3E46E8B845AC4D62414EE /* ZDMContainerIsolationTests.m in Sources */,
+				F6926705348734BADD6E19B0 /* ZDMContainerBroadcastTests.m in Sources */,
+				7D0FF5B27364A33BFE1B1699 /* ZDMContainerInvalidationTests.m in Sources */,
+				F779365B0A14798E4F7DFC37 /* ZDMContainerSwiftImportTests.swift in Sources */,
 				C28B54862E42062100AFE1E5 /* ZDAllTests.m in Sources */,
 				C28B54872E42062100AFE1E5 /* ZDBroadcastTest.m in Sources */,
 				C28B54882E42062100AFE1E5 /* ZDDispatchTest.m in Sources */,

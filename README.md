@@ -366,3 +366,29 @@ Zero.D.Saber, fuxianchao@gmail.com
 ## License
 
 ZDMediator is available under the MIT license. See the LICENSE file for more info.
+
+## 项目内独立容器
+
+本项目的本地源码新增 `ZDMContainer`，旧 `ZDMOneForAll` 和宏继续访问 App 默认容器。新容器默认主队列，可通过 `initWithContext:queue:` 绑定串行队列；注册、获取、类型化广播和失效都必须由调用方在所属执行环境执行。服务方法不会自动切换线程。
+
+```objc
+// 独立容器只管理本会话注册，不加载 App 的 Mach-O 服务。
+ZDMContainer *room = [[ZDMContainer alloc] initWithContext:context];
+[room registerService:@protocol(RoomData) priority:0 implementClass:RoomDataService.class
+              factory:^id(ZDMContainer *owner, ZDMContext *context) {
+    return [[RoomDataService alloc] initWithContext:context];
+} broadcastPriority:1100];
+id<RoomData> data = [room service:@protocol(RoomData) priority:0];
+// 广播仅投递给已创建的实例，不会主动初始化其余注册。
+id<RoomEvent> events = [room broadcastProxyForProtocol:@protocol(RoomEvent)];
+[events receiveEvent];
+[room invalidateWithCompletion:^{
+    // 已执行清理钩子，此时再继续会话收尾；不要同步等待该回调。
+}];
+```
+
+广播/工厂内请求失效会立即拒绝新访问并停止后续投递，已进入的调用正常退出后再完成清理。重复请求不重复 dispose，各次完成回调各执行一次。完成不等于外部强持有对象已经物理释放。旧代理在失效后不再访问模块；声明内的空目标方法按完整协议签名安全返回零值。
+
+Swift 接口为 `register(_:priority:implementation:factory:broadcastPriority:)`、`service(_:priority:)` 和 `invalidate(completion:)`。容器内相同类的多个协议共享实例，不同容器的实例独立。
+
+此目录来源与本地修改状态见 UPSTREAM.md；不代表上游已发布新版本。

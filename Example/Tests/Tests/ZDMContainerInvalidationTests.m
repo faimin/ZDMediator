@@ -1,0 +1,310 @@
+#import "ZDMContainerTestSupport.h"
+
+// 相等语义不能合并不同类的真实服务；容器所有权必须按指针去重。
+@interface ZDMEqualService : ZDMScopedTestService
+@end
+@implementation ZDMEqualService
+- (NSUInteger)hash { return 1; }
+- (BOOL)isEqual:(id)object { return [object isKindOfClass:ZDMEqualService.class]; }
+@end
+@interface ZDMEqualOtherService : ZDMEqualService
+@end
+@implementation ZDMEqualOtherService
+@end
+
+@interface ZDMContainerInvalidationTests : XCTestCase
+@end
+
+@implementation ZDMContainerInvalidationTests
+
+- (void)testInvalidationDuringBroadcastStopsRemainingTargets {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    NSMutableArray *events = [NSMutableArray new];
+    ZDMScopedTestService *first = [ZDMScopedTestService new];
+    first.onEvent = ^{
+        [events addObject:@"first-enter"];
+        [container invalidateWithCompletion:^{ [events addObject:@"completion"]; }];
+        XCTAssertNil([container service:@protocol(ZDMScopedOther) priority:0]);
+        [events addObject:@"first-exit"];
+    };
+    first.onDispose = ^{ [events addObject:@"dispose"]; };
+    ZDMScopedSecondService *second = [ZDMScopedSecondService new];
+    second.onEvent = ^{ [events addObject:@"second"]; };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:100 implementer:first weakStore:NO];
+    [container manualRegisterService:@protocol(ZDMScopedOther) priority:0 implementer:second weakStore:NO];
+    id<ZDMScopedProbe> proxy = [container broadcastProxyForProtocol:@protocol(ZDMScopedProbe)];
+    [proxy receive];
+    XCTAssertEqualObjects(events, (@[@"first-enter", @"first-exit", @"dispose", @"completion"]));
+    [proxy receive];
+    XCTAssertEqual(events.count, 4);
+}
+
+- (void)testNestedBroadcastAndExceptionAlwaysReleaseActivity {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *service = [ZDMScopedTestService new];
+    __block BOOL nested = NO;
+    __block BOOL completed = NO;
+    __block NSInteger disposed = 0;
+    __block id<ZDMScopedProbe> proxy;
+    service.onEvent = ^{
+        if (!nested) {
+            nested = YES;
+            [proxy receive];
+        } else {
+            [container invalidateWithCompletion:^{ completed = YES; }];
+            @throw [NSException exceptionWithName:@"test.expected" reason:nil userInfo:nil];
+        }
+    };
+    service.onDispose = ^{ disposed++; };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:service weakStore:NO];
+    proxy = [container broadcastProxyForProtocol:@protocol(ZDMScopedProbe)];
+    XCTAssertThrows([proxy receive]);
+    XCTAssertTrue(completed);
+    XCTAssertEqual(disposed, 1);
+    proxy = nil;
+}
+
+- (void)testFactoryInvalidatesBeforeReturning {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    NSMutableArray *events = [NSMutableArray new];
+    [container registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        [owner invalidateWithCompletion:^{ [events addObject:@"completion"]; }];
+        [events addObject:@"factory-return"];
+        ZDMScopedTestService *service = [ZDMScopedTestService new];
+        service.onSetup = ^{ [events addObject:@"setup"]; };
+        service.onDispose = ^{ [events addObject:@"dispose"]; };
+        return service;
+    } broadcastPriority:0];
+    XCTAssertNil([container service:@protocol(ZDMScopedProbe) priority:0]);
+    XCTAssertEqualObjects(events, (@[@"factory-return", @"dispose", @"completion"]));
+}
+
+- (void)testRepeatedInvalidationCompletesEachRequestOnce {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *service = [ZDMScopedTestService new];
+    __block NSInteger disposed = 0;
+    __block NSInteger completed = 0;
+    service.onDispose = ^{ disposed++; };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:service weakStore:NO];
+    [container manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:service weakStore:NO];
+    [container invalidateWithCompletion:^{ completed++; }];
+    [container invalidateWithCompletion:^{ completed++; }];
+    XCTAssertEqual(disposed, 1);
+    XCTAssertEqual(completed, 2);
+}
+
+- (void)testDisposeReentryDoesNotRepeatCleanup {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *service = [ZDMScopedTestService new];
+    __block NSInteger disposed = 0;
+    __block NSInteger completed = 0;
+    service.onDispose = ^{
+        disposed++;
+        [container invalidateWithCompletion:^{ completed++; }];
+    };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:service weakStore:NO];
+    [container invalidateWithCompletion:^{ completed++; }];
+    XCTAssertEqual(disposed, 1);
+    XCTAssertEqual(completed, 2);
+}
+
+- (void)testOffQueueWeakDeallocCannotRemoveReplacement {
+    dispatch_queue_t queue = dispatch_queue_create("test.zdm.weak", DISPATCH_QUEUE_SERIAL);
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil queue:queue];
+    __block ZDMScopedTestService *old = [ZDMScopedTestService new];
+    ZDMScopedTestService *replacement = [ZDMScopedTestService new];
+    replacement.marker = @"replacement";
+    dispatch_sync(queue, ^{
+        [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:old weakStore:YES];
+        [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:replacement weakStore:NO];
+    });
+    // 后台析构后，用队列屏障等待内部弱清理，再核实新注册仍存在。
+    dispatch_sync(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ old = nil; });
+    dispatch_sync(queue, ^{
+        XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"replacement");
+        [container invalidate];
+    });
+}
+
+- (void)testRemovalDisposeCanInvalidateRemainingServices {
+    // 移除单项时的清理也可能触发整容器失效，剩余服务仍须清理后才完成。
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *first = [ZDMScopedTestService new];
+    ZDMScopedSecondService *second = [ZDMScopedSecondService new];
+    __block NSInteger disposed = 0;
+    __block NSInteger countAtCompletion = 0;
+    first.onDispose = ^{
+        disposed++;
+        [container invalidateWithCompletion:^{ countAtCompletion = disposed; }];
+    };
+    second.onDispose = ^{ disposed++; };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:first weakStore:NO];
+    [container manualRegisterService:@protocol(ZDMScopedOther) priority:0 implementer:second weakStore:NO];
+    [container removeService:@protocol(ZDMScopedProbe) priority:0];
+    XCTAssertEqual(disposed, 2);
+    XCTAssertEqual(countAtCompletion, 2);
+}
+// 替换注册触发旧实例清理时，清理回调可以立即使整个容器失效。
+- (void)testReplacementRegistrationCannotRepublishAfterDisposeInvalidates {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *old = [ZDMScopedTestService new];
+    old.onDispose = ^{ [container invalidate]; };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:old weakStore:NO];
+    __weak NSObject *weakCapture;
+    @autoreleasepool {
+        NSObject *capture = [NSObject new];
+        weakCapture = capture;
+        [container registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedSecondService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+            (void)capture;
+            return [ZDMScopedSecondService new];
+        } broadcastPriority:0];
+    }
+    XCTAssertTrue(container.isInvalidated);
+    XCTAssertNil(weakCapture);
+}
+
+- (void)testManualReplacementCannotSurviveDisposeInvalidation {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *old = [ZDMScopedTestService new];
+    old.onDispose = ^{ [container invalidate]; };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:old weakStore:NO];
+    __weak ZDMScopedSecondService *weakReplacement;
+    @autoreleasepool {
+        ZDMScopedSecondService *replacement = [ZDMScopedSecondService new];
+        weakReplacement = replacement;
+        [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:replacement weakStore:NO];
+    }
+    XCTAssertTrue(container.isInvalidated);
+    XCTAssertNil(weakReplacement);
+}
+
+- (void)testEqualDistinctServicesBothReceiveAndDispose {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMEqualService *first = [ZDMEqualService new];
+    ZDMEqualOtherService *second = [ZDMEqualOtherService new];
+    __block NSInteger received = 0, disposed = 0;
+    first.onEvent = second.onEvent = ^{ received++; };
+    first.onDispose = second.onDispose = ^{ disposed++; };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:10 implementer:first weakStore:NO];
+    [container manualRegisterService:@protocol(ZDMScopedOther) priority:0 implementer:second weakStore:NO];
+    [(id<ZDMScopedProbe>)[container broadcastProxyForProtocol:@protocol(ZDMScopedProbe)] receive];
+    XCTAssertEqual(received, 2);
+    [container invalidate];
+    XCTAssertEqual(disposed, 2);
+}
+
+- (void)testWeakOldAliasCannotRemoveLiveSameClassReplacement {
+    dispatch_queue_t queue = dispatch_queue_create("test.zdm.alias-replacement", DISPATCH_QUEUE_SERIAL);
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil queue:queue];
+    __block ZDMScopedTestService *old = [ZDMScopedTestService new];
+    ZDMScopedTestService *replacement = [ZDMScopedTestService new];
+    replacement.marker = @"live";
+    dispatch_sync(queue, ^{
+        @autoreleasepool {
+        [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:old weakStore:YES];
+        [container manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:replacement weakStore:NO];
+        }
+    });
+    @autoreleasepool { old = nil; }
+    dispatch_sync(queue, ^{
+        XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"live");
+        XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedAlias) priority:0] marker], @"live");
+        [container invalidate];
+    });
+}
+
+- (void)testFactoryManualTakeoverDoesNotSetupOrDisposeCurrentObject {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    __block NSInteger setups = 0, disposals = 0;
+    [container registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        ZDMScopedTestService *object = [ZDMScopedTestService new];
+        object.marker = @"live";
+        object.onSetup = ^{ setups++; };
+        object.onDispose = ^{ disposals++; };
+        [owner manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:object weakStore:NO];
+        return object;
+    } broadcastPriority:0];
+    XCTAssertNil([container service:@protocol(ZDMScopedProbe) priority:0]);
+    XCTAssertEqual(setups, 0);
+    XCTAssertEqual(disposals, 0);
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"live");
+    [container invalidate];
+    XCTAssertEqual(disposals, 1);
+}
+
+- (void)testSetupManualTakeoverDoesNotDisposeCurrentObject {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    __block NSInteger disposals = 0;
+    [container registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        ZDMScopedTestService *object = [ZDMScopedTestService new];
+        __weak ZDMScopedTestService *weakObject = object;
+        object.onSetup = ^{ [owner manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:weakObject weakStore:NO]; };
+        object.onDispose = ^{ disposals++; };
+        return object;
+    } broadcastPriority:0];
+    XCTAssertNil([container service:@protocol(ZDMScopedProbe) priority:0]);
+    XCTAssertEqual(disposals, 0);
+    XCTAssertNotNil([container service:@protocol(ZDMScopedProbe) priority:0]);
+    [container invalidate];
+    XCTAssertEqual(disposals, 1);
+}
+
+- (void)testDeallocationDisposesActiveContainerOnce {
+    __block NSInteger disposed = 0;
+    @autoreleasepool {
+        ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+        ZDMScopedTestService *object = [ZDMScopedTestService new];
+        object.onDispose = ^{ disposed++; };
+        [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:object weakStore:NO];
+    }
+    XCTAssertEqual(disposed, 1);
+    @autoreleasepool {
+        ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+        ZDMScopedTestService *object = [ZDMScopedTestService new];
+        object.onDispose = ^{ disposed++; };
+        [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:object weakStore:NO];
+        [container invalidate];
+    }
+    XCTAssertEqual(disposed, 2);
+}
+
+- (void)testOffQueueDeallocationDisposesOnOwningQueue {
+    dispatch_queue_t queue = dispatch_queue_create("test.zdm.dealloc", DISPATCH_QUEUE_SERIAL);
+    static char queueKey;
+    dispatch_queue_set_specific(queue, &queueKey, &queueKey, NULL);
+    __block NSInteger disposed = 0;
+    @autoreleasepool {
+        ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil queue:queue];
+        ZDMScopedTestService *object = [ZDMScopedTestService new];
+        object.onDispose = ^{
+            XCTAssertNotEqual(dispatch_get_specific(&queueKey), NULL);
+            disposed++;
+        };
+        dispatch_sync(queue, ^{ [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:object weakStore:NO]; });
+    }
+    dispatch_sync(queue, ^{ XCTAssertEqual(disposed, 1); });
+}
+
+- (void)testTypedProxyRejectsForeignReplacementTargets {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *owned = [ZDMScopedTestService new];
+    __block NSInteger received = 0, foreignReceived = 0;
+    owned.onEvent = ^{ received++; };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:owned weakStore:NO];
+    ZDMBroadcastProxy *proxy = [container broadcastProxyForProtocol:@protocol(ZDMScopedProbe)];
+    __weak ZDMScopedTestService *weakForeign;
+    @autoreleasepool {
+        ZDMScopedTestService *foreign = [ZDMScopedTestService new];
+        foreign.onEvent = ^{ foreignReceived++; };
+        weakForeign = foreign;
+        [proxy replaceTargetSet:@[foreign]];
+        [(id<ZDMScopedProbe>)proxy receive];
+    }
+    XCTAssertEqual(received, 1);
+    XCTAssertEqual(foreignReceived, 0);
+    XCTAssertNil(weakForeign);
+    [container invalidate];
+    [(id<ZDMScopedProbe>)proxy receive];
+    XCTAssertEqual(received, 1);
+}
+@end
