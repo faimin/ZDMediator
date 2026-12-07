@@ -48,4 +48,23 @@ final class ZDMContainerSwiftImportTests: XCTestCase {
         XCTAssertTrue(completed)
         XCTAssertNil(container.service(ZDMScopedSwiftProbe.self, priority: 0))
     }
+
+    /// 父容器初始化器和 App 默认容器入口都能从 Swift 使用。
+    func testSwiftParentFallbackImport() {
+        let parent = ZDMContainer(context: nil)
+        parent.register(
+            ZDMScopedSwiftProbe.self,
+            priority: 0,
+            implementation: ZDMScopedSwiftObject.self,
+            factory: { _, _ in ZDMScopedSwiftObject(value: "parent") },
+            broadcastPriority: 0
+        )
+        let child = ZDMContainer(context: nil, parent: parent)
+        XCTAssertTrue(child.parent === parent)
+        let service = child.service(ZDMScopedSwiftProbe.self, priority: 0) as? ZDMScopedSwiftProbe
+        XCTAssertEqual(service?.marker(), "parent")
+        child.invalidate()
+        parent.invalidate()
+        XCTAssertNotNil(ZDMOneForAll<AnyObject>.defaultContainer())
+    }
 }

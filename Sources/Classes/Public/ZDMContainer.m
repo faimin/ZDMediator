@@ -7,8 +7,6 @@
 #import <objc/runtime.h>
 
 @implementation ZDMContainer {
-    dispatch_queue_t _executionQueue;
-    NSObject *_queueIdentity;
     BOOL _legacyMode;
     BOOL _invalidated;
     NSUInteger _registrationOrder;
@@ -23,25 +21,12 @@
 }
 
 - (instancetype)initWithContext:(ZDMContext *)context {
-    return [self initWithContext:context queue:dispatch_get_main_queue()];
-}
-
-- (instancetype)initWithContext:(ZDMContext *)context queue:(dispatch_queue_t)queue {
-    return [self initWithContext:context parent:nil queue:queue];
+    return [self initWithContext:context parent:nil];
 }
 
 - (instancetype)initWithContext:(ZDMContext *)context parent:(ZDMContainer *)parent {
-    return [self initWithContext:context parent:parent queue:dispatch_get_main_queue()];
-}
-
-- (instancetype)initWithContext:(ZDMContext *)context parent:(ZDMContainer *)parent queue:(dispatch_queue_t)queue {
-    NSParameterAssert(queue);
     if (self = [super init]) {
         _parent = parent;
-        // 队列标识按容器独立，多个容器可以安全地绑定同一队列。
-        _executionQueue = queue;
-        _queueIdentity = [NSObject new];
-        dispatch_queue_set_specific(queue, (__bridge const void *)_queueIdentity, (__bridge void *)_queueIdentity, NULL);
         _context = context;
         _lock = [ZDMLock new];
         _registerInfoDict = [NSMutableDictionary new];
@@ -59,7 +44,7 @@
 }
 
 - (instancetype)initForLegacyApp {
-    self = [self initWithContext:nil queue:dispatch_get_main_queue()];
+    self = [self initWithContext:nil parent:nil];
     if (self) _legacyMode = YES;
     return self;
 }
@@ -78,46 +63,42 @@
     }
     for (ZDMServiceItem *item in _instanceDict.allValues) [item detachObject];
     ZDMContext *context = _context;
-    BOOL onQueue = (_executionQueue == dispatch_get_main_queue() && NSThread.isMainThread) || dispatch_get_specific((__bridge const void *)_queueIdentity) != NULL;
-    dispatch_queue_set_specific(_executionQueue, (__bridge const void *)_queueIdentity, NULL, NULL);
     if (!detached.count) return;
     dispatch_block_t cleanup = ^{
-        // Context 至少保留到所有兜底钩子执行完成，队列回调只持有已移出的资源。
+        // Context 至少保留到所有兜底钩子执行完成，回调只持有已移出的资源。
         (void)context;
         for (id object in detached) {
             @try { if ([object respondsToSelector:@selector(zdm_willDispose)]) [object zdm_willDispose]; }
             @catch (NSException *exception) { NSLog(@"ZDMContainer: 析构兜底清理异常 %@", exception); }
         }
     };
-    if (onQueue) cleanup();
-    else dispatch_async(_executionQueue, cleanup);
+    // 清理钩子始终在主线程执行；容器在后台线程析构时切回主队列。
+    if (NSThread.isMainThread) cleanup();
+    else dispatch_async(dispatch_get_main_queue(), cleanup);
 }
 
-- (BOOL)zdm_isOnOwnQueue {
-    return _legacyMode || (_executionQueue == dispatch_get_main_queue() && NSThread.isMainThread) || dispatch_get_specific((__bridge const void *)_queueIdentity) != NULL;
-}
-
-- (BOOL)zdm_checkQueue {
-    BOOL correct = [self zdm_isOnOwnQueue];
+- (BOOL)zdm_checkThread {
+    // App 默认容器沿用旧 API 的语义（内部加锁，可在任意线程使用）；独立容器只允许主线程。
+    BOOL correct = _legacyMode || NSThread.isMainThread;
     if (!correct) {
-        NSLog(@"ZDMContainer: 请在所属串行队列访问容器");
+        NSLog(@"ZDMContainer: 请在主线程访问容器");
 #if DEBUG
-        NSAssert(NO, @"ZDMContainer queue mismatch");
+        NSAssert(NO, @"ZDMContainer must be used on the main thread");
 #endif
     }
     return correct;
 }
 
 - (ZDMContext *)context {
-    return [self zdm_checkQueue] ? _context : nil;
+    return [self zdm_checkThread] ? _context : nil;
 }
 
 - (BOOL)isInvalidated {
-    return ![self zdm_checkQueue] || _invalidated;
+    return ![self zdm_checkThread] || _invalidated;
 }
 
 - (BOOL)zdm_canDeliver {
-    return [self zdm_checkQueue] && !_invalidated;
+    return [self zdm_checkThread] && !_invalidated;
 }
 
 - (NSString *)zdm_key:(NSString *)name priority:(NSInteger)priority {
@@ -217,13 +198,6 @@
 - (id)zdm_parentServiceWithName:(NSString *)serviceName priority:(NSInteger)priority onlyFromCache:(BOOL)onlyFromCache {
     ZDMContainer *parent = _parent;
     if (!parent) return nil;
-    if (![parent zdm_isOnOwnQueue]) {
-        NSLog(@"ZDMContainer: 父容器与子容器的队列不一致，无法回退解析 %@", serviceName);
-#if DEBUG
-        NSAssert(NO, @"ZDMContainer parent queue mismatch");
-#endif
-        return nil;
-    }
     return [parent serviceWithName:serviceName priority:priority onlyFromCache:onlyFromCache];
 }
 
@@ -257,10 +231,9 @@
         self.registrationTokenDict[key] = token;
         NSUInteger generation = _generation;
         __weak typeof(self) weakSelf = self;
-        dispatch_queue_t queue = _executionQueue;
-        // 析构可能发生在后台，回到所属队列后还需核对当前注册归属。
+        // 析构可能发生在后台，切回主队列后还需核对当前注册归属。
         [object zdm_onDealloc:^(id target) {
-            dispatch_async(queue, ^{
+            dispatch_async(dispatch_get_main_queue(), ^{
                 ZDMContainer *owner = weakSelf;
                 if (owner && !owner->_invalidated && owner->_generation == generation && owner.registrationTokenDict[key] == token && owner.instanceDict[className] == registeredItem) {
                     [owner removeService:protocol priority:priority];
@@ -321,7 +294,7 @@
 }
 
 - (id)broadcastProxyForProtocol:(Protocol *)protocol {
-    if (![self zdm_checkQueue] || !protocol) return nil;
+    if (![self zdm_checkThread] || !protocol) return nil;
     return [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:protocol];
 }
 
@@ -339,7 +312,7 @@
 
 - (void)invalidate { [self invalidateWithCompletion:nil]; }
 - (void)invalidateWithCompletion:(dispatch_block_t)completion {
-    if (![self zdm_checkQueue]) return;
+    if (![self zdm_checkThread]) return;
     if (_finished) {
         if (completion) completion();
         return;

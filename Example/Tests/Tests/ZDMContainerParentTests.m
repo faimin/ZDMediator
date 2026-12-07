@@ -1,0 +1,227 @@
+#import "ZDMContainerTestSupport.h"
+
+// 父容器回退只影响服务解析：本地优先，广播、移除和失效都不穿透到父容器。
+@interface ZDMContainerParentTests : XCTestCase
+@end
+
+@implementation ZDMContainerParentTests
+
+- (void)testChildFallsBackToParentWhenNotRegisteredLocally {
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+    __block NSInteger creations = 0;
+    [parent registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        creations++;
+        ZDMScopedTestService *value = [ZDMScopedTestService new];
+        value.marker = @"parent";
+        // 回退得到的服务由父容器创建，工厂拿到的是父容器自己。
+        XCTAssertEqual(owner, parent);
+        return value;
+    } broadcastPriority:0];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    XCTAssertEqual(child.parent, parent);
+    XCTAssertNil(parent.parent);
+    // 只读缓存也走回退；父容器还没创建时得到 nil，且不会触发创建。
+    XCTAssertNil([child serviceWithName:NSStringFromProtocol(@protocol(ZDMScopedProbe)) priority:0 onlyFromCache:YES]);
+    XCTAssertEqual(creations, 0);
+    id<ZDMScopedProbe> viaChild = [child service:@protocol(ZDMScopedProbe) priority:0];
+    id<ZDMScopedProbe> viaParent = [parent service:@protocol(ZDMScopedProbe) priority:0];
+    XCTAssertEqualObjects(viaChild.marker, @"parent");
+    XCTAssertEqual(((ZDMProxy *)viaChild).target, ((ZDMProxy *)viaParent).target);
+    XCTAssertEqual(creations, 1);
+    // 未注册的协议两边都找不到。
+    XCTAssertNil([child service:@protocol(ZDMScopedOther) priority:0]);
+    [child invalidate];
+    [parent invalidate];
+}
+
+- (void)testLocalRegistrationShadowsParent {
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    [parent registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        ZDMScopedTestService *value = [ZDMScopedTestService new];
+        value.marker = @"parent";
+        return value;
+    } broadcastPriority:0];
+    [child registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedSecondService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        ZDMScopedTestService *value = [ZDMScopedSecondService new];
+        value.marker = @"child";
+        return value;
+    } broadcastPriority:0];
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[child service:@protocol(ZDMScopedProbe) priority:0] marker], @"child");
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[parent service:@protocol(ZDMScopedProbe) priority:0] marker], @"parent");
+    // 移除本地注册后恢复为回退父容器。
+    XCTAssertTrue([child removeService:@protocol(ZDMScopedProbe) priority:0]);
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[child service:@protocol(ZDMScopedProbe) priority:0] marker], @"parent");
+    [child invalidate];
+    [parent invalidate];
+}
+
+- (void)testFallbackMatchesExplicitPriority {
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    [parent registerService:@protocol(ZDMScopedProbe) priority:5 implementClass:ZDMScopedTestService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        ZDMScopedTestService *value = [ZDMScopedTestService new];
+        value.marker = @"parent-5";
+        return value;
+    } broadcastPriority:0];
+    // priority 为 0 时沿用“取最高已注册 priority”的规则，在父容器内同样生效。
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[child service:@protocol(ZDMScopedProbe) priority:0] marker], @"parent-5");
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[child service:@protocol(ZDMScopedProbe) priority:5] marker], @"parent-5");
+    XCTAssertNil([child service:@protocol(ZDMScopedProbe) priority:7]);
+    [child invalidate];
+    [parent invalidate];
+}
+
+- (void)testChildInvalidationAndBroadcastDoNotTouchParent {
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    __block NSInteger parentReceives = 0;
+    __block NSInteger parentDisposes = 0;
+    __block NSInteger childReceives = 0;
+    [parent registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        ZDMScopedTestService *value = [ZDMScopedTestService new];
+        value.onEvent = ^{ parentReceives++; };
+        value.onDispose = ^{ parentDisposes++; };
+        return value;
+    } broadcastPriority:0];
+    [child registerService:@protocol(ZDMScopedAlias) priority:0 implementClass:ZDMScopedSecondService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        ZDMScopedTestService *value = [ZDMScopedSecondService new];
+        value.onEvent = ^{ childReceives++; };
+        return value;
+    } broadcastPriority:0];
+    XCTAssertNotNil([child service:@protocol(ZDMScopedProbe) priority:0]); // 经回退创建父容器的实例
+    XCTAssertNotNil([child service:@protocol(ZDMScopedAlias) priority:0]);
+    // 广播只投递给子容器自己的实例，不穿透到父容器。
+    [(id<ZDMScopedProbe>)[child broadcastProxyForProtocol:@protocol(ZDMScopedProbe)] receive];
+    XCTAssertEqual(childReceives, 1);
+    XCTAssertEqual(parentReceives, 0);
+    [child invalidate];
+    XCTAssertEqual(parentDisposes, 0);
+    XCTAssertNil([child service:@protocol(ZDMScopedProbe) priority:0]); // 已失效的子容器不再回退
+    XCTAssertNotNil([parent service:@protocol(ZDMScopedProbe) priority:0]);
+    [parent invalidate];
+    XCTAssertEqual(parentDisposes, 1);
+}
+
+- (void)testInvalidatedParentStopsFallback {
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    [parent registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0];
+    XCTAssertNotNil([child service:@protocol(ZDMScopedProbe) priority:0]);
+    [parent invalidate];
+    XCTAssertNil([child service:@protocol(ZDMScopedProbe) priority:0]);
+    [child invalidate];
+}
+
+- (void)testChildCanFallBackThroughMultipleLevels {
+    ZDMContainer *app = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMContainer *room = [[ZDMContainer alloc] initWithContext:nil parent:app];
+    ZDMContainer *widget = [[ZDMContainer alloc] initWithContext:nil parent:room];
+    [app registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0];
+    [room registerService:@protocol(ZDMScopedOther) priority:0 implementClass:ZDMScopedSecondService.class factory:nil broadcastPriority:0];
+    XCTAssertNotNil([widget service:@protocol(ZDMScopedProbe) priority:0]);
+    XCTAssertNotNil([widget service:@protocol(ZDMScopedOther) priority:0]);
+    [widget invalidate];
+    [room invalidate];
+    [app invalidate];
+}
+
+- (void)testAppDefaultContainerCanBeParent {
+    XCTAssertNotNil(ZDMOneForAll.defaultContainer);
+    ZDMContainer *room = [[ZDMContainer alloc] initWithContext:nil parent:ZDMOneForAll.defaultContainer];
+    XCTAssertEqual(room.parent, ZDMOneForAll.defaultContainer);
+    // 默认容器没有注册该协议时，回退得到 nil 而不是崩溃。
+    XCTAssertNil([room service:@protocol(ZDMScopedOther) priority:0]);
+    [room invalidate];
+}
+
+- (void)testFactoryInChildResolvesParentDependency {
+    // 房间服务的典型用法：工厂通过所属容器取 App 级依赖，不必访问全局单例。
+    ZDMContext *appContext = [ZDMContext new];
+    appContext.extraObj = @"app";
+    ZDMContext *roomContext = [ZDMContext new];
+    roomContext.extraObj = @"room";
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:appContext];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:roomContext parent:parent];
+    [parent registerService:@protocol(ZDMScopedOther) priority:0 implementClass:ZDMScopedSecondService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        ZDMScopedTestService *value = [ZDMScopedSecondService new];
+        // 父容器的服务始终拿到父容器自己的 Context。
+        value.marker = context.extraObj;
+        return value;
+    } broadcastPriority:0];
+    [child registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
+        id<ZDMScopedProbe> dependency = [owner service:@protocol(ZDMScopedOther) priority:0];
+        ZDMScopedTestService *value = [ZDMScopedTestService new];
+        value.marker = [NSString stringWithFormat:@"%@+%@", context.extraObj, dependency.marker];
+        return value;
+    } broadcastPriority:0];
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[child service:@protocol(ZDMScopedProbe) priority:0] marker], @"room+app");
+    [child invalidate];
+    [parent invalidate];
+}
+
+- (void)testCacheOnlyLookupFallsBackToParentCache {
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    [parent registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0];
+    NSString *name = NSStringFromProtocol(@protocol(ZDMScopedProbe));
+    XCTAssertNil([child serviceWithName:name priority:0 onlyFromCache:YES]);
+    [parent service:@protocol(ZDMScopedProbe) priority:0];
+    XCTAssertNotNil([child serviceWithName:name priority:0 onlyFromCache:YES]);
+    [child invalidate];
+    [parent invalidate];
+}
+
+- (void)testChildOperationsNeverMutateParent {
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    [parent registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0];
+    // 子容器没有本地注册，removeService 只看本容器，不会误删父容器的注册。
+    XCTAssertFalse([child removeService:@protocol(ZDMScopedProbe) priority:0]);
+    XCTAssertNotNil([parent service:@protocol(ZDMScopedProbe) priority:0]);
+    [child invalidate];
+    XCTAssertTrue(child.isInvalidated);
+    XCTAssertFalse(parent.isInvalidated);
+    XCTAssertNotNil([parent service:@protocol(ZDMScopedProbe) priority:0]);
+    [parent invalidate];
+}
+
+- (void)testChildKeepsParentAlive {
+    __weak ZDMContainer *weakParent;
+    ZDMContainer *child;
+    @autoreleasepool {
+        ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+        weakParent = parent;
+        [parent registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0];
+        child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    }
+    XCTAssertNotNil(weakParent);
+    XCTAssertNotNil([child service:@protocol(ZDMScopedProbe) priority:0]);
+    [child invalidate];
+    [child.parent invalidate];
+}
+
+- (void)testContainerWithoutParentOnlyResolvesLocally {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    XCTAssertNil(container.parent);
+    XCTAssertNil([container service:@protocol(ZDMScopedProbe) priority:0]);
+    ZDMContainer *explicitNil = [[ZDMContainer alloc] initWithContext:nil parent:nil];
+    XCTAssertNil(explicitNil.parent);
+    XCTAssertNil([explicitNil service:@protocol(ZDMScopedProbe) priority:0]);
+    [container invalidate];
+    [explicitNil invalidate];
+}
+
+- (void)testRegisteredServiceInAppDefaultContainerIsResolvable {
+    ZDMScopedTestService *appService = [ZDMScopedTestService new];
+    appService.marker = @"app-default";
+    [ZDMOneForAll manualRegisterService:@protocol(ZDMScopedOther) priority:43 implementer:appService weakStore:NO];
+    ZDMContainer *room = [[ZDMContainer alloc] initWithContext:nil parent:ZDMOneForAll.defaultContainer];
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[room service:@protocol(ZDMScopedOther) priority:43] marker], @"app-default");
+    [room invalidate];
+    // 房间失效不影响 App 默认容器里的服务。
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[ZDMOneForAll service:@protocol(ZDMScopedOther) priority:43] marker], @"app-default");
+    [ZDMOneForAll removeService:@protocol(ZDMScopedOther) priority:43 autoInitAgain:NO];
+}
+
+@end

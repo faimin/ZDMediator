@@ -369,7 +369,7 @@ ZDMediator is available under the MIT license. See the LICENSE file for more inf
 
 ## 项目内独立容器
 
-本项目的本地源码新增 `ZDMContainer`，旧 `ZDMOneForAll` 和宏继续访问 App 默认容器。新容器默认主队列，可通过 `initWithContext:queue:` 绑定串行队列；注册、获取、类型化广播和失效都必须由调用方在所属执行环境执行。服务方法不会自动切换线程。
+本项目的本地源码新增 `ZDMContainer`，旧 `ZDMOneForAll` 和宏继续访问 App 默认容器。新容器只支持主线程：注册、获取、类型化广播和失效都必须在主线程调用，其他线程访问在 Debug 下断言、Release 下被拒绝。服务方法不会自动切换线程；弱引用服务的释放清理和容器析构兜底清理会统一切回主队列。
 
 ```objc
 // 独立容器只管理本会话注册，不加载 App 的 Mach-O 服务。

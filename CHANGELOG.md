@@ -4,8 +4,10 @@
 
 - 新增 `ZDMContainer` 独立服务作用域，支持独立 Context、服务注册、工厂、缓存、广播和失效清理。
 - 保留 `ZDMOneForAll` 作为 App 默认容器兼容入口，旧宏和类方法继续可用。
-- 增加串行队列约束、类型化 scoped broadcast proxy、invalidate completion，以及工厂重入和析构兜底处理。
-- 新增父容器回退：`initWithContext:parent:`（及带 queue 的版本）创建子容器，本地未注册的服务回退到父容器解析；新增 `+[ZDMOneForAll defaultContainer]` 作为 App 级父容器。
+- 新容器仅支持主线程：错误线程访问在 Debug 断言、Release 安全拒绝；弱引用释放和析构兜底清理统一切回主队列。
+- 增加类型化 scoped broadcast proxy、invalidate completion，以及工厂重入和析构兜底处理。
+- 新增父容器回退：`initWithContext:parent:`创建子容器，本地未注册的服务回退到父容器解析；新增 `+[ZDMOneForAll defaultContainer]` 作为 App 级父容器。
+- 补充 `ZDMProxy`、`ZDMInvocation`、App 默认容器（事件、分发、Mach-O 注册、移除）和容器注册/父容器的测试，核心 `ZDMContainer.m` 行覆盖率 100%。
 - 增加容器隔离、广播、失效、弱注册替换、legacy 兼容和 Swift import 测试。
 - 增加 `docs/container` 设计、架构和 review 清单；当前仅同步到 `feature/container`，尚未发布新版本。
 
