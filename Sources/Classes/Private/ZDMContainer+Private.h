@@ -24,5 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)zdm_beginActivity;
 - (void)zdm_endActivity;
 - (BOOL)zdm_canDeliver;
+/// 不输出日志、不断言的队列检查，用于父容器回退前的探测。
+- (BOOL)zdm_isOnOwnQueue;
 @end
 NS_ASSUME_NONNULL_END

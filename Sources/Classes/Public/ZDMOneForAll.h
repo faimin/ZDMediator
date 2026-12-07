@@ -9,6 +9,7 @@
 #import "ZDMContext.h"
 #import "ZDMediatorDefine.h"
 #import "ZDMBroadcastProxy.h"
+#import "ZDMContainer.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -24,6 +25,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// singleton, call `alloc init`、`new` is OK
 + (instancetype)shareInstance;
+
+/// App 默认容器，可作为房间容器的 `parent`，让房间服务回退解析 App 级服务。
++ (ZDMContainer *)defaultContainer;
 
 #pragma mark - Set
 
