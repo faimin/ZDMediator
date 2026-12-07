@@ -8,6 +8,7 @@
     dispatch_once(&onceToken, ^{ instance = [[super allocWithZone:NULL] init]; });
     return instance;
 }
++ (ZDMContainer *)defaultContainer { return ((ZDMOneForAll *)[self shareInstance]).defaultContainer; }
 + (instancetype)allocWithZone:(struct _NSZone *)zone { return [self shareInstance]; }
 - (instancetype)init {
     self = [super init];

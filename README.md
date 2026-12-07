@@ -387,6 +387,13 @@ id<RoomEvent> events = [room broadcastProxyForProtocol:@protocol(RoomEvent)];
 }];
 ```
 
+房间服务需要 App 级服务时，创建容器时传入父容器：本地没有注册的服务会回退到父容器解析，广播和失效仍只作用于本容器。
+
+```objc
+ZDMContainer *room = [[ZDMContainer alloc] initWithContext:context parent:ZDMOneForAll.defaultContainer];
+id<AppConfig> config = [room service:@protocol(AppConfig) priority:0]; // 房间未注册时取 App 默认容器里的服务
+```
+
 广播/工厂内请求失效会立即拒绝新访问并停止后续投递，已进入的调用正常退出后再完成清理。重复请求不重复 dispose，各次完成回调各执行一次。完成不等于外部强持有对象已经物理释放。旧代理在失效后不再访问模块；声明内的空目标方法按完整协议签名安全返回零值。
 
 Swift 接口为 `register(_:priority:implementation:factory:broadcastPriority:)`、`service(_:priority:)` 和 `invalidate(completion:)`。容器内相同类的多个协议共享实例，不同容器的实例独立。

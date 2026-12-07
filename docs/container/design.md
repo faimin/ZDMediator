@@ -20,8 +20,21 @@
 3. 按“协议 + priority”解析服务，也可以只读取缓存。
 4. 删除服务，或通过类型化广播代理向本容器已经创建的实例广播。
 5. 请求失效，并通过 `invalidateWithCompletion:` 得到清理完成通知。
+6. 创建时可指定 `parent` 父容器：本地没有注册的服务回退到父容器解析（见下文“父容器回退”）。
 
 服务 priority 只决定解析身份；`broadcastPriority` 单独决定广播顺序。容器内同一实现类注册多个协议时仍共享实例，不同容器的同一实现类各自创建实例。
+
+## 父容器回退
+
+房间服务经常需要 App 级服务。`initWithContext:parent:` 创建的子容器在 `service:priority:` / `serviceWithName:priority:onlyFromCache:` 本地找不到注册时，回退到父容器解析，房间代码不必再直接访问 `ZDMOneForAll`。`ZDMOneForAll.defaultContainer` 可直接作为 App 级父容器。
+
+- 本地优先：子容器注册了同协议服务就不会再看父容器；`removeService:` 之后恢复回退。
+- 按“协议 + priority”匹配；priority 为 0 时沿用“取最高已注册 priority”的规则，在父容器内同样生效。
+- 回退得到的实例由父容器的工厂创建、缓存和清理，工厂收到的是父容器。子容器失效不会清理它们。
+- 只影响服务解析：广播、`removeService:`、失效和 `onlyFromCache:` 之外的状态都只作用于本容器，广播不会穿透到父容器，因此不破坏房间隔离。
+- 可多级串联（房间 → 子模块），子容器强持有父容器，父容器不持有子容器，也不能在创建后更换，所以不会成环。
+- 父容器失效后回退返回 `nil`。
+- 回退在调用者当前线程访问父容器，所以父容器要与子容器绑定同一个串行队列（App 默认容器不限队列）；队列不一致时 Debug 断言、Release 返回 `nil`。
 
 ## 兼容策略
 

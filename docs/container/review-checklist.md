@@ -4,6 +4,7 @@
 
 - [ ] `ZDMContainer` 通过公开 umbrella header `ZDMediator.h` 导出。
 - [ ] 普通容器没有隐式读取 App 默认容器或 Mach-O 全局注册。
+- [ ] 父容器回退只作用于服务解析：广播、移除和失效不穿透到父容器，本地注册优先于父容器。
 - [ ] `ZDMDefaultContainer` 只用于兼容 `ZDMOneForAll`，没有改变旧宏的入口。
 - [ ] `broadcastPriority` 与服务解析 priority 分离。
 - [ ] Swift 导入名称稳定，`register`、`service`、`invalidate(completion:)` 可用。

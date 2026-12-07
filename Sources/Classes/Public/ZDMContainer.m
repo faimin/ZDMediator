@@ -27,8 +27,17 @@
 }
 
 - (instancetype)initWithContext:(ZDMContext *)context queue:(dispatch_queue_t)queue {
+    return [self initWithContext:context parent:nil queue:queue];
+}
+
+- (instancetype)initWithContext:(ZDMContext *)context parent:(ZDMContainer *)parent {
+    return [self initWithContext:context parent:parent queue:dispatch_get_main_queue()];
+}
+
+- (instancetype)initWithContext:(ZDMContext *)context parent:(ZDMContainer *)parent queue:(dispatch_queue_t)queue {
     NSParameterAssert(queue);
     if (self = [super init]) {
+        _parent = parent;
         // 队列标识按容器独立，多个容器可以安全地绑定同一队列。
         _executionQueue = queue;
         _queueIdentity = [NSObject new];
@@ -84,8 +93,12 @@
     else dispatch_async(_executionQueue, cleanup);
 }
 
+- (BOOL)zdm_isOnOwnQueue {
+    return _legacyMode || (_executionQueue == dispatch_get_main_queue() && NSThread.isMainThread) || dispatch_get_specific((__bridge const void *)_queueIdentity) != NULL;
+}
+
 - (BOOL)zdm_checkQueue {
-    BOOL correct = _legacyMode || (_executionQueue == dispatch_get_main_queue() && NSThread.isMainThread) || dispatch_get_specific((__bridge const void *)_queueIdentity) != NULL;
+    BOOL correct = [self zdm_isOnOwnQueue];
     if (!correct) {
         NSLog(@"ZDMContainer: 请在所属串行队列访问容器");
 #if DEBUG
@@ -157,9 +170,11 @@
 - (id)serviceWithName:(NSString *)serviceName priority:(NSInteger)priority onlyFromCache:(BOOL)onlyFromCache {
     if (![self zdm_canDeliver] || !serviceName) return nil;
     NSOrderedSet *priorities = self.priorityDict[serviceName];
+    NSInteger originalPriority = priority;
     if (priority == 0 && ![priorities containsObject:@0] && priorities.count) priority = [priorities.firstObject integerValue];
     ZDMServiceBox *box = self.registerInfoDict[[self zdm_key:serviceName priority:priority]];
-    if (!box) return nil;
+    // 本地没有该注册时才回退父容器；本地注册始终优先。
+    if (!box) return [self zdm_parentServiceWithName:serviceName priority:originalPriority onlyFromCache:onlyFromCache];
     NSString *className = NSStringFromClass(box.cls);
     id object = self.instanceDict[className].obj;
     if (!object && !onlyFromCache && box.autoInit) {
@@ -196,6 +211,20 @@
         }
     }
     return object ? [ZDMProxy proxyWithTarget:object] : nil;
+}
+
+/// 父容器只读取服务，不会因为子容器的访问而改变自己的生命周期状态。
+- (id)zdm_parentServiceWithName:(NSString *)serviceName priority:(NSInteger)priority onlyFromCache:(BOOL)onlyFromCache {
+    ZDMContainer *parent = _parent;
+    if (!parent) return nil;
+    if (![parent zdm_isOnOwnQueue]) {
+        NSLog(@"ZDMContainer: 父容器与子容器的队列不一致，无法回退解析 %@", serviceName);
+#if DEBUG
+        NSAssert(NO, @"ZDMContainer parent queue mismatch");
+#endif
+        return nil;
+    }
+    return [parent serviceWithName:serviceName priority:priority onlyFromCache:onlyFromCache];
 }
 
 - (void)manualRegisterService:(Protocol *)protocol priority:(NSInteger)priority implementer:(id)object weakStore:(BOOL)weakStore {
