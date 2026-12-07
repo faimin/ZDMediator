@@ -108,22 +108,25 @@
     XCTAssertEqual(completed, 2);
 }
 
-- (void)testOffQueueWeakDeallocCannotRemoveReplacement {
-    dispatch_queue_t queue = dispatch_queue_create("test.zdm.weak", DISPATCH_QUEUE_SERIAL);
-    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil queue:queue];
+- (void)testOffThreadWeakDeallocCannotRemoveReplacement {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
     __block ZDMScopedTestService *old = [ZDMScopedTestService new];
     ZDMScopedTestService *replacement = [ZDMScopedTestService new];
     replacement.marker = @"replacement";
-    dispatch_sync(queue, ^{
-        [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:old weakStore:YES];
-        [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:replacement weakStore:NO];
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:old weakStore:YES];
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:replacement weakStore:NO];
+    // 后台析构后，内部弱清理会切回主队列；等它执行完再核实新注册仍存在。
+    // dispatch_sync 可能直接在调用线程执行，必须用 async 才能保证真正在后台析构。
+    XCTestExpectation *released = [self expectationWithDescription:@"released off main"];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        XCTAssertFalse(NSThread.isMainThread);
+        old = nil;
+        // 弱清理回调在 old 析构时已排入主队列，这个后续任务排在它之后。
+        dispatch_async(dispatch_get_main_queue(), ^{ [released fulfill]; });
     });
-    // 后台析构后，用队列屏障等待内部弱清理，再核实新注册仍存在。
-    dispatch_sync(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ old = nil; });
-    dispatch_sync(queue, ^{
-        XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"replacement");
-        [container invalidate];
-    });
+    [self waitForExpectations:@[released] timeout:5];
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"replacement");
+    [container invalidate];
 }
 
 - (void)testRemovalDisposeCanInvalidateRemainingServices {
@@ -194,23 +197,21 @@
 }
 
 - (void)testWeakOldAliasCannotRemoveLiveSameClassReplacement {
-    dispatch_queue_t queue = dispatch_queue_create("test.zdm.alias-replacement", DISPATCH_QUEUE_SERIAL);
-    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil queue:queue];
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
     __block ZDMScopedTestService *old = [ZDMScopedTestService new];
     ZDMScopedTestService *replacement = [ZDMScopedTestService new];
     replacement.marker = @"live";
-    dispatch_sync(queue, ^{
-        @autoreleasepool {
+    @autoreleasepool {
         [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:old weakStore:YES];
         [container manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:replacement weakStore:NO];
-        }
-    });
+    }
     @autoreleasepool { old = nil; }
-    dispatch_sync(queue, ^{
-        XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"live");
-        XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedAlias) priority:0] marker], @"live");
-        [container invalidate];
-    });
+    XCTestExpectation *drained = [self expectationWithDescription:@"main queue drained"];
+    dispatch_async(dispatch_get_main_queue(), ^{ [drained fulfill]; });
+    [self waitForExpectations:@[drained] timeout:5];
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"live");
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedAlias) priority:0] marker], @"live");
+    [container invalidate];
 }
 
 - (void)testFactoryManualTakeoverDoesNotSetupOrDisposeCurrentObject {
@@ -268,21 +269,26 @@
     XCTAssertEqual(disposed, 2);
 }
 
-- (void)testOffQueueDeallocationDisposesOnOwningQueue {
-    dispatch_queue_t queue = dispatch_queue_create("test.zdm.dealloc", DISPATCH_QUEUE_SERIAL);
-    static char queueKey;
-    dispatch_queue_set_specific(queue, &queueKey, &queueKey, NULL);
+- (void)testOffThreadDeallocationDisposesOnMainThread {
     __block NSInteger disposed = 0;
-    @autoreleasepool {
-        ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil queue:queue];
-        ZDMScopedTestService *object = [ZDMScopedTestService new];
-        object.onDispose = ^{
-            XCTAssertNotEqual(dispatch_get_specific(&queueKey), NULL);
-            disposed++;
-        };
-        dispatch_sync(queue, ^{ [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:object weakStore:NO]; });
-    }
-    dispatch_sync(queue, ^{ XCTAssertEqual(disposed, 1); });
+    XCTestExpectation *done = [self expectationWithDescription:@"disposed on main"];
+    __block ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *object = [ZDMScopedTestService new];
+    object.onDispose = ^{
+        XCTAssertTrue(NSThread.isMainThread);
+        disposed++;
+        [done fulfill];
+    };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:object weakStore:NO];
+    object = nil;
+    // 最后一个强引用在后台线程释放：兜底清理必须切回主线程执行。
+    // dispatch_sync 可能直接在调用线程执行，必须用 async 才能保证真正在后台析构。
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        XCTAssertFalse(NSThread.isMainThread);
+        container = nil;
+    });
+    [self waitForExpectations:@[done] timeout:5];
+    XCTAssertEqual(disposed, 1);
 }
 
 - (void)testTypedProxyRejectsForeignReplacementTargets {

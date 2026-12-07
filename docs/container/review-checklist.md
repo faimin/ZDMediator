@@ -36,8 +36,8 @@
 
 ## 执行环境和验证
 
-- [ ] 容器公开 API 在所属串行队列执行，错误队列访问有诊断和安全拒绝。
-- [ ] 主队列容器可服务 UIKit 主线程调用。
+- [ ] 容器公开 API 只在主线程执行，错误线程访问有诊断和安全拒绝。
+- [ ] 后台线程的弱引用释放和容器析构，其清理都切回主队列。
 - [ ] Objective-C 容器隔离、广播、失效、兼容测试均加入 Example 测试 target。
 - [ ] Swift import 测试覆盖工厂 Context 和 completion。
 - [ ] Debug / Release 测试、SPM 构建、各平台 Package 构建和 CocoaPods quick lint 有可复现记录。

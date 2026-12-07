@@ -21,6 +21,7 @@
 @property (nonatomic, copy) dispatch_block_t onEvent;
 @property (nonatomic, copy) dispatch_block_t onDispose;
 @property (nonatomic, copy) dispatch_block_t onSetup;
++ (NSString *)zdmScopedClassMarker;
 @end
 
 @interface ZDMScopedSecondService : ZDMScopedTestService
