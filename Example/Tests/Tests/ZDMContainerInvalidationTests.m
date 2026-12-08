@@ -405,4 +405,82 @@
     XCTAssertEqual(received, 1);
 }
 
+- (void)testFactoryPublicationCannotOverwriteSameClassManualTakeover {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    __block NSInteger manualDisposals = 0, createdDisposals = 0;
+    ZDMScopedTestService *manual = [ZDMScopedTestService new];
+    manual.marker = @"manual";
+    manual.onDispose = ^{
+        manualDisposals++;
+    };
+    [container registerService:@protocol(ZDMScopedProbe)
+                      priority:0
+                implementClass:ZDMScopedTestService.class
+                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           // 同类的另一个协议在创建期间接管了共享缓存。
+                           [owner manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:manual weakStore:NO];
+                           ZDMScopedTestService *created = [ZDMScopedTestService new];
+                           created.marker = @"created";
+                           created.onDispose = ^{
+                               createdDisposals++;
+                           };
+                           return created;
+                       }
+             broadcastPriority:0];
+    XCTAssertNil([container service:@protocol(ZDMScopedProbe) priority:0]);
+    XCTAssertEqual(createdDisposals, 1);
+    XCTAssertEqual(manualDisposals, 0);
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedAlias) priority:0] marker], @"manual");
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"manual");
+    [container invalidate];
+    XCTAssertEqual(manualDisposals, 1);
+    XCTAssertEqual(createdDisposals, 1);
+}
+
+- (void)testRemoveAndReregisterDuringBroadcastKeepsObjectAlive {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    __block NSInteger disposals = 0;
+    ZDMScopedTestService *service = [ZDMScopedTestService new];
+    service.marker = @"live";
+    service.onDispose = ^{
+        disposals++;
+    };
+    service.onEvent = ^{
+        [container removeService:@protocol(ZDMScopedProbe) priority:0];
+        [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:service weakStore:NO];
+    };
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:service weakStore:NO];
+    [(id<ZDMScopedProbe>)[container broadcastProxyForProtocol:@protocol(ZDMScopedProbe)] receive];
+    XCTAssertEqual(disposals, 0);
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"live");
+    [container invalidate];
+    XCTAssertEqual(disposals, 1);
+}
+
+- (void)testFactoryResultIsNotReturnedWhenActivityExitInvalidatesContainer {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    __block NSInteger createdDisposals = 0;
+    ZDMScopedSecondService *other = [ZDMScopedSecondService new];
+    other.onDispose = ^{
+        [container invalidate];
+    };
+    [container manualRegisterService:@protocol(ZDMScopedOther) priority:0 implementer:other weakStore:NO];
+    [container registerService:@protocol(ZDMScopedProbe)
+                      priority:0
+                implementClass:ZDMScopedTestService.class
+                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           // 移除的清理要等工厂退出活动后才执行，并使容器失效。
+                           [owner removeService:@protocol(ZDMScopedOther) priority:0];
+                           ZDMScopedTestService *created = [ZDMScopedTestService new];
+                           created.onDispose = ^{
+                               createdDisposals++;
+                           };
+                           return created;
+                       }
+             broadcastPriority:0];
+    XCTAssertNil([container service:@protocol(ZDMScopedProbe) priority:0]);
+    XCTAssertTrue(container.isInvalidated);
+    XCTAssertEqual(createdDisposals, 1);
+}
+
 @end

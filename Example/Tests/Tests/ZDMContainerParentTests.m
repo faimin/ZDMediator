@@ -157,6 +157,32 @@
     [app invalidate];
 }
 
+- (void)testWeakAliasesOfOneObjectAreAllRemovedAndFallBackToParent {
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *parentService = [ZDMScopedTestService new];
+    parentService.marker = @"parent";
+    [parent manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:parentService weakStore:NO];
+    [parent manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:parentService weakStore:NO];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    @autoreleasepool {
+        ZDMScopedTestService *local = [ZDMScopedTestService new];
+        local.marker = @"local";
+        [child manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:local weakStore:YES];
+        [child manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:local weakStore:YES];
+        XCTAssertEqualObjects([(id<ZDMScopedProbe>)[child service:@protocol(ZDMScopedAlias) priority:0] marker], @"local");
+    }
+    XCTestExpectation *drained = [self expectationWithDescription:@"main queue drained"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [drained fulfill];
+    });
+    [self waitForExpectations:@[drained] timeout:5];
+    // 同一个对象的所有弱别名一起清理，否则残留的本地记录会遮蔽父容器。
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[child service:@protocol(ZDMScopedProbe) priority:0] marker], @"parent");
+    XCTAssertEqualObjects([(id<ZDMScopedProbe>)[child service:@protocol(ZDMScopedAlias) priority:0] marker], @"parent");
+    [child invalidate];
+    [parent invalidate];
+}
+
 - (void)testAppDefaultContainerCanBeParent {
     XCTAssertNotNil(ZDMOneForAll.defaultContainer);
     ZDMContainer *room = [[ZDMContainer alloc] initWithContext:nil parent:ZDMOneForAll.defaultContainer];
