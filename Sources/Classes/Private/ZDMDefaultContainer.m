@@ -948,6 +948,10 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 #pragma mark - Property
 
 - (ZDMBroadcastProxy *)proxy {
+    // 首次读取时读取全部注册的类.
+    // 由于在`+allRegisterClasses`方法内部,当`class`添加到`Set`时会触发类的`+initialize`方法执行,
+    // 此时假如`+initialize`中有注册行为,会导致`proxy`再次被调用,出现`proxy`被多次初始化的问题,
+    // 所以为了规避此类情况,`proxy`放在`ZDMediator`初始化时一起初始化.
     // 每个默认容器独立加载一次，提前置位防止 initialize 回调重入。
     if (_proxyDidLoad) {
         return _legacyProxy;
@@ -973,6 +977,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     NSString *key = self.registerClassDict[NSStringFromClass(cls)].anyObject;
     ZDMServiceBox *box = key ? self.registerInfoDict[key] : nil;
     [self.lock unlock];
+    // intilize service mediatory
     return box.autoInit ? [self _serviceWithName:box.protocolName priority:box.priority needProxyWrap:NO] : nil;
 }
 
