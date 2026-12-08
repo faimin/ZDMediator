@@ -38,7 +38,7 @@
 
 ## 兼容策略
 
-`ZDMOneForAll` 保留原有单例、类方法和宏。它使用私有 `ZDMDefaultContainer` 作为 App 默认容器，保留旧的自动注册、事件分发和历史初始化行为。新建的普通 `ZDMContainer` 不会自动扫描或导入 App Mach-O 注册描述，必须由房间显式注册所需服务。
+`ZDMOneForAll` 保留原有单例、类方法和宏。它使用私有 `ZDMDefaultContainer` 作为 App 默认容器，保留旧的自动注册、事件分发和历史初始化行为。`ZDMDefaultContainer` 虽然是 `ZDMContainer` 的子类（以便作为 `parent`），但不复用它的注册表、实例缓存和线程策略，继承来的公开接口也全部显式重写：`invalidate` 被忽略，`removeService:priority:` 走旧的移除语义，类型化广播读取默认容器自己的实例缓存。新建的普通 `ZDMContainer` 不会自动扫描或导入 App Mach-O 注册描述，必须由房间显式注册所需服务。
 
 `ZDMBroadcastProxy` 分为两种使用方式：旧代理继续支持 `replaceTargetSet:` 等兼容行为；绑定容器的类型化代理只解析所属容器已初始化的实例，外部不能注入另一容器的目标集合。这样保留旧 API 的可用性，同时阻断房间之间的广播串线。
 

@@ -18,6 +18,33 @@
 #import "ZDMInvocation.h"
 #import "ZDMProxy.h"
 #import "NSObject+ZDMOnDealloc.h"
+#import "ZDMEventResponder.h"
+#import "ZDMLock.h"
+
+@interface ZDMDefaultContainer ()
+
+/// { key(protocol+priority): ZDMServiceBox }
+@property (nonatomic, strong) NSMutableDictionary<NSString *, ZDMServiceBox *> *registerInfoDict;
+
+/// { key(className): [protocol+priority] }
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableSet<NSString *> *> *registerClassDict;
+
+/// { key(protocol): [priority] }, used to distribute events
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableOrderedSet<NSNumber *> *> *priorityDict;
+
+/// { key(className): ZDMServiceItem }, avoid creating multiple instances of a class that adheres to multiple protocols. (避免一个类注册多个协议然后被创建多次)
+@property (nonatomic, strong) NSMutableDictionary<NSString *, ZDMServiceItem *> *instanceDict;
+
+/// { key(protocol+priority): token }, 用于校验弱引用注册的释放回调是否已过期。
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSObject *> *registrationTokenDict;
+
+/// { key(SEL || eventId): [ZDMEventResponderModel] }, 响应事件的Map
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableOrderedSet<ZDMEventResponder *> *> *serviceResponderDict;
+
+/// Lock abstraction (NSRecursiveLock by default, os_unfair_lock if UNFAIR_LOCK=1)
+@property (nonatomic, strong) ZDMLock *lock;
+
+@end
 
 static NSString * const zdmJoinKey = @"--->";
 
@@ -59,12 +86,20 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     dispatch_once_t _registrationLoadToken;
     dispatch_once_t _proxyLoadToken;
     BOOL _proxyDidLoad;
+    NSUInteger _registrationOrder;
 }
 
-// App 兼容策略只保留历史调用语义，全部索引继承自容器实例。
+// App 兼容策略只保留历史调用语义，索引和锁都属于默认容器自己。
 - (instancetype)initForLegacyApp {
-    self = [super initForLegacyApp];
+    self = [super initWithContext:nil parent:nil];
     if (self) {
+        _lock = [ZDMLock new];
+        _registerInfoDict = [NSMutableDictionary new];
+        _registerClassDict = [NSMutableDictionary new];
+        _priorityDict = [NSMutableDictionary new];
+        _instanceDict = [NSMutableDictionary new];
+        _registrationTokenDict = [NSMutableDictionary new];
+        _serviceResponderDict = [NSMutableDictionary new];
         _legacyProxy = [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:nil];
     }
     return self;
@@ -196,6 +231,69 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     }
 }
 
+#pragma mark - ZDMContainer
+
+// 默认容器沿用旧 API 的语义（内部加锁，可在任意线程使用）。
+- (BOOL)zdm_checkThread {
+    return YES;
+}
+
+- (void)registerService:(Protocol *)serviceProtocol
+               priority:(NSInteger)priority
+         implementClass:(Class)cls
+                factory:(ZDMServiceFactory)factory
+      broadcastPriority:(NSInteger)broadcastPriority {
+    NSString *serviceName = serviceProtocol ? NSStringFromProtocol(serviceProtocol) : nil;
+    if (!serviceName || !cls) {
+        return;
+    }
+
+    ZDMServiceBox *box = [[ZDMServiceBox alloc] initWithClass:cls];
+    box.protocolName = serviceName;
+    box.priority = priority;
+    box.broadcastPriority = broadcastPriority;
+    box.factory = factory;
+    box.autoInit = YES;
+
+    [self _storeServiceWithName:serviceName serviceBox:box];
+}
+
+- (BOOL)removeService:(Protocol *)serviceProtocol priority:(NSInteger)priority {
+    return [self removeService:serviceProtocol priority:priority autoInitAgain:NO];
+}
+
+- (id)broadcastProxyForProtocol:(Protocol *)protocol {
+    return protocol ? [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:protocol] : nil;
+}
+
+/// App 默认容器与进程同寿命，不支持失效；旧 API 的注册、分发和移除不受影响。
+- (void)invalidate {
+    [self invalidateWithCompletion:nil];
+}
+
+- (void)invalidateWithCompletion:(dispatch_block_t)completion {
+    NSLog(@"ZDMDefaultContainer: App 默认容器不支持 invalidate");
+}
+
+// 类型化代理只读取已经创建的实例；默认容器没有延迟清理，活动计数无需记录。
+- (NSArray *)zdm_initializedTargets {
+    [self.lock lock];
+    NSArray *targets = ZDMOrderedTargets(self.registerInfoDict, self.instanceDict);
+    [self.lock unlock];
+    return targets;
+}
+
+- (BOOL)zdm_beginActivity {
+    return YES;
+}
+
+- (void)zdm_endActivity {
+}
+
+- (BOOL)zdm_canDeliver {
+    return YES;
+}
+
 #pragma mark - Public Method
 
 #pragma mark Set
@@ -275,6 +373,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
         // 如果手动注册的是类对象，则认为协议都是类方法。
         box.isAllClsMethod = object_isClass(obj);
         box.cls = cls;
+        box.registrationOrder = _registrationOrder++;
 
         NSMutableOrderedSet<NSNumber *> *orderSet = mediator.priorityDict[serviceName];
         if (!orderSet) {
@@ -889,6 +988,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     __auto_type mediator = self;
     BOOL updateProxy = NO;
     [mediator.lock lock];
+    box.registrationOrder = _registrationOrder++;
     NSMutableOrderedSet<NSNumber *> *orderSet = mediator.priorityDict[serviceName];
     if (!orderSet) {
         orderSet = [[NSMutableOrderedSet alloc] init];

@@ -10,6 +10,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class ZDMServiceItem;
+
 @interface ZDMServiceBox : NSObject
 
 @property (nonatomic, unsafe_unretained) Class cls;
@@ -26,5 +28,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithClass:(Class _Nullable)cls;
 
 @end
+
+/// 按广播优先级、注册顺序，取出注册表对应的已创建实例。
+///
+/// 服务可以自定义 isEqual:/hash，所以只按真实指针去重。
+FOUNDATION_EXTERN NSArray *ZDMOrderedTargets(NSDictionary<NSString *, ZDMServiceBox *> *registerInfoDict,
+                                             NSDictionary<NSString *, ZDMServiceItem *> *instanceDict);
 
 NS_ASSUME_NONNULL_END
