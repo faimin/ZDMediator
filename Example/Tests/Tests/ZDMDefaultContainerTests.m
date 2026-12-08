@@ -426,7 +426,11 @@ static void ZDMDCRebalanceLock(void) {
     id<ZDMDCProbe> proxy = [container broadcastProxyForProtocol:@protocol(ZDMDCProbe)];
     XCTAssertEqualObjects([proxy marker], @"service:default");
     // 失效只用于独立容器：默认容器忽略请求，旧 API 继续可用。
+#if DEBUG
+    XCTAssertThrows([container invalidate]);
+#else
     [container invalidate];
+#endif
     XCTAssertFalse(container.isInvalidated);
     XCTAssertNotNil([self probeAt:7001]);
     // 继承的移除接口走默认容器自己的移除语义。

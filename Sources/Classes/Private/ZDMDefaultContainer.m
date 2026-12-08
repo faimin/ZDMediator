@@ -266,13 +266,16 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     return protocol ? [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:protocol] : nil;
 }
 
-/// App 默认容器与进程同寿命，不支持失效；旧 API 的注册、分发和移除不受影响。
+/// App 默认容器与进程同寿命，不支持失效：Debug 下断言，Release 下只记录日志并忽略。
 - (void)invalidate {
     [self invalidateWithCompletion:nil];
 }
 
 - (void)invalidateWithCompletion:(dispatch_block_t)completion {
     NSLog(@"ZDMDefaultContainer: App 默认容器不支持 invalidate");
+#if DEBUG
+    NSAssert(NO, @"ZDMDefaultContainer does not support invalidate");
+#endif
 }
 
 // 类型化代理只读取已经创建的实例；默认容器没有延迟清理，活动计数无需记录。
