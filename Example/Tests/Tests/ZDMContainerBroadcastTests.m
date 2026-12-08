@@ -101,6 +101,7 @@
     // 类对象目标直接响应类方法；实例目标则转发给它的类。
     [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:ZDMScopedTestService.class weakStore:NO];
     XCTAssertEqualObjects([proxy performSelector:@selector(zdmScopedClassMarker)], @"scoped-class");
+    [container removeService:@protocol(ZDMScopedProbe) priority:0];
     [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:[ZDMScopedSecondService new] weakStore:NO];
     XCTAssertEqualObjects([proxy performSelector:@selector(zdmScopedClassMarker)], @"scoped-class");
     [container invalidate];

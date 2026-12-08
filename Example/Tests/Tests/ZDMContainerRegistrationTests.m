@@ -70,6 +70,68 @@
     XCTAssertFalse([container removeService:@protocol(ZDMScopedProbe) priority:0]);
 }
 
+#pragma mark - Duplicate registration
+
+- (void)testRegisteringSameProtocolAndPriorityTwiceAssertsInDebug {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    [container registerService:@protocol(ZDMScopedProbe)
+                      priority:0
+                implementClass:ZDMScopedTestService.class
+                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           ZDMScopedTestService *value = [ZDMScopedTestService new];
+                           value.marker = @"first";
+                           return value;
+                       }
+             broadcastPriority:0];
+#if DEBUG
+    // 与 App 默认容器一致：同一协议和优先级重复注册（无论实现类是否相同）都会断言，且不改动原注册。
+    XCTAssertThrows([container registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedSecondService.class factory:nil broadcastPriority:0]);
+    XCTAssertThrows([container registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0]);
+    XCTAssertEqualObjects([self markerOf:[container service:@protocol(ZDMScopedProbe) priority:0]], @"first");
+    // 不同的优先级或协议不受影响。
+    XCTAssertNoThrow([container registerService:@protocol(ZDMScopedProbe) priority:1 implementClass:ZDMScopedSecondService.class factory:nil broadcastPriority:0]);
+    XCTAssertNoThrow([container registerService:@protocol(ZDMScopedOther) priority:0 implementClass:ZDMScopedThirdService.class factory:nil broadcastPriority:0]);
+#else
+    // Release 下没有断言：后一次注册替换前一次。
+    [container registerService:@protocol(ZDMScopedProbe)
+                      priority:0
+                implementClass:ZDMScopedSecondService.class
+                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           ZDMScopedTestService *value = [ZDMScopedSecondService new];
+                           value.marker = @"second";
+                           return value;
+                       }
+             broadcastPriority:0];
+    XCTAssertEqualObjects([self markerOf:[container service:@protocol(ZDMScopedProbe) priority:0]], @"second");
+#endif
+    [container invalidate];
+}
+
+- (void)testManualRegistrationAssertsOnConflictingPriorityInDebug {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *service = [ZDMScopedTestService new];
+    service.marker = @"first";
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:service weakStore:NO];
+#if DEBUG
+    // 同一个实现类可以替换自己的同一注册。
+    ZDMScopedTestService *replacement = [ZDMScopedTestService new];
+    replacement.marker = @"replacement";
+    XCTAssertNoThrow([container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:replacement weakStore:NO]);
+    // 同一个实现类用另一个优先级注册同一协议。
+    XCTAssertThrows([container manualRegisterService:@protocol(ZDMScopedProbe) priority:1 implementer:service weakStore:NO]);
+    // 另一个实现类占用了相同的优先级。
+    XCTAssertThrows([container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:[ZDMScopedSecondService new] weakStore:NO]);
+    XCTAssertEqualObjects([self markerOf:[container service:@protocol(ZDMScopedProbe) priority:0]], @"replacement");
+#else
+    // Release 下没有断言：不同实现类占用同一优先级时替换旧注册。
+    ZDMScopedSecondService *other = [ZDMScopedSecondService new];
+    other.marker = @"other";
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:other weakStore:NO];
+    XCTAssertEqualObjects([self markerOf:[container service:@protocol(ZDMScopedProbe) priority:0]], @"other");
+#endif
+    [container invalidate];
+}
+
 #pragma mark - Creation
 
 - (void)testCreationPrefersFactoryThenClassCreateInstanceThenDefaultInit {

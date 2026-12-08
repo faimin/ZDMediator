@@ -206,6 +206,15 @@
         [container invalidate];
     };
     [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:old weakStore:NO];
+#if DEBUG
+    // Debug 下同一协议和优先级重复注册会在改动任何状态前断言，替换流程只在 Release 下存在。
+    XCTAssertThrows([container registerService:@protocol(ZDMScopedProbe)
+                                      priority:0
+                                implementClass:ZDMScopedSecondService.class
+                                       factory:nil
+                             broadcastPriority:0]);
+    XCTAssertFalse(container.isInvalidated);
+#else
     __weak NSObject *weakCapture;
     @autoreleasepool {
         NSObject *capture = [NSObject new];
@@ -221,6 +230,8 @@
     }
     XCTAssertTrue(container.isInvalidated);
     XCTAssertNil(weakCapture);
+#endif
+    [container invalidate];
 }
 
 - (void)testManualReplacementCannotSurviveDisposeInvalidation {
@@ -230,9 +241,9 @@
         [container invalidate];
     };
     [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:old weakStore:NO];
-    __weak ZDMScopedSecondService *weakReplacement;
+    __weak ZDMScopedTestService *weakReplacement;
     @autoreleasepool {
-        ZDMScopedSecondService *replacement = [ZDMScopedSecondService new];
+        ZDMScopedTestService *replacement = [ZDMScopedTestService new];
         weakReplacement = replacement;
         [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:replacement weakStore:NO];
     }

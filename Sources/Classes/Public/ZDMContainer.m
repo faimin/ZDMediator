@@ -128,6 +128,10 @@
         return;
     }
     NSParameterAssert([cls conformsToProtocol:protocol]);
+#if DEBUG
+    // 与 App 默认容器一致：同一个协议和优先级重复注册时，Debug 下断言。
+    NSAssert(!_serviceBoxes[[self zdm_key:NSStringFromProtocol(protocol) priority:priority]], @"❌ >>>>> service被重复注册了相同priority => priority: %ld, serviceName: %@", (long)priority, NSStringFromProtocol(protocol));
+#endif
     // 注册只描述创建策略，直到显式获取或阶段预热才真正创建。
     ZDMServiceBox *box = ({
         ZDMServiceBox *value = [[ZDMServiceBox alloc] initWithClass:cls];
@@ -256,6 +260,9 @@
     if (![self zdm_canDeliver] || !protocol || !object) {
         return;
     }
+#if DEBUG
+    [self zdm_assertManualRegistrationOfClass:[object class] protocol:protocol priority:priority];
+#endif
     ZDMServiceBox *box = ({
         ZDMServiceBox *value = [[ZDMServiceBox alloc] initWithClass:[object class]];
         value.protocolName = NSStringFromProtocol(protocol);
@@ -299,6 +306,19 @@
         [self zdm_endActivity];
     }
 }
+
+#if DEBUG
+/// 与 App 默认容器一致：同一个实现类不能用另一个优先级注册同一协议，也不能占用其他实现类的优先级。
+- (void)zdm_assertManualRegistrationOfClass:(Class)cls protocol:(Protocol *)protocol priority:(NSInteger)priority {
+    NSString *serviceName = NSStringFromProtocol(protocol);
+    ZDMServiceBox *occupied = _serviceBoxes[[self zdm_key:serviceName priority:priority]];
+    NSAssert(!occupied || occupied.cls == cls, @"❌ >>>>> service被不同class注册了相同priority => priority: %ld, serviceName: %@, aClassName: %@, bClassName: %@", (long)priority, serviceName, NSStringFromClass(occupied.cls), NSStringFromClass(cls));
+    for (NSString *key in _classKeys[NSStringFromClass(cls)]) {
+        ZDMServiceBox *registered = _serviceBoxes[key];
+        NSAssert(![registered.protocolName isEqualToString:serviceName] || registered.priority == priority, @"❌ >>>>> you had registered the service: (%@), class: (%@) with another priority", serviceName, NSStringFromClass(cls));
+    }
+}
+#endif
 
 - (BOOL)removeService:(Protocol *)protocol priority:(NSInteger)priority {
     if (![self zdm_canDeliver] || !protocol) {
