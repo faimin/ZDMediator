@@ -812,6 +812,33 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     return serviceInstance;
 }
 
+/// 默认容器可在任意线程使用，所以按线程记录正在执行的工厂；同一线程重入同一个类时视为循环依赖。
+- (id)_instanceFromFactoryOfBox:(ZDMServiceBox *)innerBox {
+    NSMutableDictionary *threadInfo = NSThread.currentThread.threadDictionary;
+    NSString *threadKey = [NSString stringWithFormat:@"ZDMDefaultContainer.creating.%p", self];
+    NSMutableSet<NSString *> *creatingClasses = threadInfo[threadKey];
+    if (!creatingClasses) {
+        creatingClasses = [[NSMutableSet alloc] init];
+        threadInfo[threadKey] = creatingClasses;
+    }
+
+    NSString *clsName = NSStringFromClass(innerBox.cls);
+    if ([creatingClasses containsObject:clsName]) {
+        ZDMLog(@"❌ >>>>> detected a circular creation of class: (%@)", clsName);
+        return nil;
+    }
+
+    [creatingClasses addObject:clsName];
+    @try {
+        return innerBox.factory(self, self.context);
+    } @finally {
+        [creatingClasses removeObject:clsName];
+        if (!creatingClasses.count) {
+            threadInfo[threadKey] = nil;
+        }
+    }
+}
+
 - (id)_createInstance:(ZDMServiceBox *)innerBox {
     Class aCls = innerBox.cls;
     if (!aCls) {
@@ -821,7 +848,10 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
     id instanceOrCls = nil;
     BOOL needInitialize = NO;
-    if (innerBox.isAllClsMethod) {
+    if (innerBox.factory) {
+        // 经公开接口注册的工厂优先于类创建方法和默认初始化。
+        instanceOrCls = [self _instanceFromFactoryOfBox:innerBox];
+    } else if (innerBox.isAllClsMethod) {
         instanceOrCls = aCls;
     } else if ([aCls respondsToSelector:@selector(zdm_createInstance:)]) {
         ZDMContext *context = self.context;

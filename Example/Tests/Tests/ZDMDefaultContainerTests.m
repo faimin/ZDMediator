@@ -377,6 +377,45 @@ static void ZDMDCRebalanceLock(void) {
     XCTAssertEqualObjects([ZDMOneForAll dispatchWithProtocol:@protocol(ZDMDCProbe) selAndArgs:@selector(marker)], @[@"created:ctx"]);
 }
 
+- (void)testPublicRegistrationFactoryTakesPrecedenceOverDefaultInit {
+    ZDMContext *context = [ZDMContext new];
+    context.extraObj = @"ctx";
+    ZDMOneForAll.shareInstance.context = context;
+    __block NSInteger factoryCalls = 0;
+    // 公开的 ZDMContainer 接口注册的工厂，默认容器也要使用。
+    [ZDMOneForAll.defaultContainer registerService:@protocol(ZDMDCProbe)
+                                          priority:7001
+                                    implementClass:ZDMDCService.class
+                                           factory:^id(ZDMContainer *owner, ZDMContext *factoryContext) {
+                                               factoryCalls++;
+                                               ZDMDCService *service = [ZDMDCService new];
+                                               service.tag = factoryContext.extraObj;
+                                               return service;
+                                           }
+                                 broadcastPriority:0];
+    XCTAssertEqualObjects([[self probeAt:7001] marker], @"service:ctx");
+    XCTAssertEqualObjects([[self probeAt:7001] marker], @"service:ctx");
+    XCTAssertEqual(factoryCalls, 1);
+}
+
+- (void)testRegisteredFactoryResolvingItsOwnServiceDoesNotRecurse {
+    __block NSInteger factoryCalls = 0;
+    __block id nestedResult = [NSNull null];
+    [ZDMOneForAll.defaultContainer registerService:@protocol(ZDMDCProbe)
+                                          priority:7001
+                                    implementClass:ZDMDCService.class
+                                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                                               factoryCalls++;
+                                               // 工厂创建期间再次获取自己：循环依赖得到 nil，而不是无限递归。
+                                               nestedResult = [owner service:@protocol(ZDMDCProbe) priority:7001];
+                                               return [ZDMDCService new];
+                                           }
+                                 broadcastPriority:0];
+    XCTAssertEqualObjects([[self probeAt:7001] marker], @"service:default");
+    XCTAssertNil(nestedResult);
+    XCTAssertEqual(factoryCalls, 1);
+}
+
 - (void)testRegisteringNilProtocolIsIgnored {
     Protocol *nilProtocol = nil;
     NSUInteger before = [ZDMOneForAll allRegisterClasses].count;
