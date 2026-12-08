@@ -8,120 +8,234 @@
 // 默认容器是进程级单例，所以每个用例使用独立协议/优先级，并在 tearDown 中清理。
 
 @protocol ZDMDCProbe <ZDMCommonProtocol>
+
 - (NSString *)marker;
+
 @end
+
 @protocol ZDMDCOther <ZDMCommonProtocol>
+
 - (NSString *)otherMarker;
+
 @end
+
 @protocol ZDMDCEvents <ZDMCommonProtocol>
+
 - (NSString *)handleEvent:(NSString *)event;
 - (NSString *)zdmDCSelectorOnly:(NSString *)value;
 - (void)zdmDCNoResult;
+
 @end
+
 @protocol ZDMDCClassProtocol <NSObject>
+
 + (NSString *)classMarker;
+
 @end
+
 @protocol ZDMDCHybridProtocol <NSObject>
+
 + (NSString *)classMarker;
 - (NSString *)instanceMarker;
+
 @end
+
 @protocol ZDMDCLazyProtocol <NSObject>
+
 - (NSString *)lazyMarker;
+
 @end
+
 @protocol ZDMDCBroadcastProtocol <NSObject>
+
 - (NSString *)zdmDCBroadcastPing:(NSString *)value;
+
 @end
 
 static NSInteger ZDMDCCreations;
 
 @interface ZDMDCService : NSObject <ZDMDCProbe, ZDMDCOther>
+
 @property (nonatomic, copy) NSString *tag;
+
 @end
+
 @implementation ZDMDCService
+
 - (instancetype)init {
-    if (self = [super init]) { ZDMDCCreations++; _tag = @"default"; }
+    if (self = [super init]) {
+        ZDMDCCreations++;
+        _tag = @"default";
+    }
     return self;
 }
-- (NSString *)marker { return [@"service:" stringByAppendingString:self.tag]; }
-- (NSString *)otherMarker { return @"other"; }
+
+- (NSString *)marker {
+    return [@"service:" stringByAppendingString:self.tag];
+}
+
+- (NSString *)otherMarker {
+    return @"other";
+}
+
 @end
 
 @interface ZDMDCSecondService : NSObject <ZDMDCProbe>
+
 @end
+
 @implementation ZDMDCSecondService
-- (NSString *)marker { return @"second"; }
-- (NSString *)handleEvent:(NSString *)event { return [@"second:" stringByAppendingString:event]; }
+
+- (NSString *)marker {
+    return @"second";
+}
+
+- (NSString *)handleEvent:(NSString *)event {
+    return [@"second:" stringByAppendingString:event];
+}
+
 @end
 
 // 由 Mach-O 自动注册（autoInit），专门承接事件与按 SEL 广播的用例。
 @interface ZDMDCEventService : NSObject <ZDMDCEvents>
+
 @end
+
 @implementation ZDMDCEventService
-- (NSString *)handleEvent:(NSString *)event { return [@"handled:" stringByAppendingString:event]; }
-- (NSString *)zdmDCSelectorOnly:(NSString *)value { return [@"selector:" stringByAppendingString:value]; }
-- (void)zdmDCNoResult {}
+
+- (NSString *)handleEvent:(NSString *)event {
+    return [@"handled:" stringByAppendingString:event];
+}
+
+- (NSString *)zdmDCSelectorOnly:(NSString *)value {
+    return [@"selector:" stringByAppendingString:value];
+}
+
+- (void)zdmDCNoResult {
+}
+
 @end
 
 // 通过 +zdm_createInstance: 创建并接收默认容器的 Context。
 @interface ZDMDCCreatedService : NSObject <ZDMDCProbe>
+
 @property (nonatomic, copy) NSString *tag;
+
 @end
+
 @implementation ZDMDCCreatedService
+
 + (instancetype)zdm_createInstance:(ZDMContext *)context {
     ZDMDCCreatedService *service = [self new];
     service.tag = [NSString stringWithFormat:@"created:%@", context.extraObj];
     return service;
 }
-- (NSString *)marker { return self.tag; }
+
+- (NSString *)marker {
+    return self.tag;
+}
+
 @end
 
 @interface ZDMDCClassService : NSObject <ZDMDCClassProtocol>
+
 - (NSString *)zdmDCInstanceOnly;
+
 @end
+
 @implementation ZDMDCClassService
-+ (NSString *)classMarker { return @"class-marker"; }
-- (NSString *)zdmDCInstanceOnly { return @"instance-only"; }
+
++ (NSString *)classMarker {
+    return @"class-marker";
+}
+
+- (NSString *)zdmDCInstanceOnly {
+    return @"instance-only";
+}
+
 @end
 
 @interface ZDMDCHybridService : NSObject <ZDMDCHybridProtocol>
+
 @end
+
 @implementation ZDMDCHybridService
-+ (NSString *)classMarker { return @"hybrid-class"; }
-- (NSString *)instanceMarker { return @"hybrid-instance"; }
+
++ (NSString *)classMarker {
+    return @"hybrid-class";
+}
+
+- (NSString *)instanceMarker {
+    return @"hybrid-instance";
+}
+
 @end
 
 @interface ZDMDCLazyService : NSObject <ZDMDCLazyProtocol>
+
 @end
+
 @implementation ZDMDCLazyService
-- (NSString *)lazyMarker { return @"lazy"; }
+
+- (NSString *)lazyMarker {
+    return @"lazy";
+}
+
 @end
 
 // 只被一个用例触碰的自动服务，确保它的实例由 -dispatchWithSELAndArgs: 首次创建。
 @protocol ZDMDCUntouchedProtocol <NSObject>
+
 - (NSString *)zdmDCUntouched;
+
 @end
+
 @interface ZDMDCUntouchedService : NSObject <ZDMDCUntouchedProtocol>
+
 @end
+
 @implementation ZDMDCUntouchedService
-- (NSString *)zdmDCUntouched { return @"untouched"; }
+
+- (NSString *)zdmDCUntouched {
+    return @"untouched";
+}
+
 @end
 
 // 同时拥有类方法和实例方法、但不通过 Mach-O 注册，用来构造“注册信息已被释放”的场景。
 @protocol ZDMDCHolderProtocol <NSObject>
+
 + (NSString *)holderClassMarker;
 - (NSString *)holderInstanceMarker;
+
 @end
+
 @interface ZDMDCHolderService : NSObject <ZDMDCHolderProtocol>
+
 @end
+
 @implementation ZDMDCHolderService
-+ (NSString *)holderClassMarker { return @"holder-class"; }
-- (NSString *)holderInstanceMarker { return @"holder-instance"; }
+
++ (NSString *)holderClassMarker {
+    return @"holder-class";
+}
+
+- (NSString *)holderInstanceMarker {
+    return @"holder-instance";
+}
+
 @end
 
 @interface ZDMDCBroadcastService : NSObject <ZDMDCBroadcastProtocol>
+
 @end
+
 @implementation ZDMDCBroadcastService
-- (NSString *)zdmDCBroadcastPing:(NSString *)value { return [@"pong:" stringByAppendingString:value]; }
+
+- (NSString *)zdmDCBroadcastPing:(NSString *)value {
+    return [@"pong:" stringByAppendingString:value];
+}
+
 @end
 
 // Mach-O 自动注册：类方法服务、不自动创建的服务，以及缺少键的无效记录。
@@ -134,20 +248,34 @@ ZDMediatorOFARegisterManual(ZDMDCUntouchedProtocol, ZDMDCUntouchedService, 0, tr
 #if !DEBUG
 // Debug 下同协议同优先级由不同类注册会在加载时断言；Release 下后注册的类覆盖先注册的类。
 @protocol ZDMDCReplaceProtocol <NSObject>
+
 @end
+
 @interface ZDMDCReplaceFirst : NSObject <ZDMDCReplaceProtocol>
+
 @end
+
 @implementation ZDMDCReplaceFirst
+
 @end
+
 @interface ZDMDCReplaceSecond : NSObject <ZDMDCReplaceProtocol>
+
 @end
+
 @implementation ZDMDCReplaceSecond
+
 @end
+
 ZDMediatorOFARegisterManual(ZDMDCReplaceProtocol, ZDMDCReplaceFirst, 0, true, false)
 ZDMediatorOFARegisterManual(ZDMDCReplaceProtocol, ZDMDCReplaceSecond, 0, true, false)
 #endif
 __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static struct ZDMMachoOFARegisterKV ZDMDCInvalidEntry = {
-    .key = NULL, .value = NULL, .autoInit = 0, .allClsMethod = 0, .priority = 0,
+    .key = NULL,
+    .value = NULL,
+    .autoInit = 0,
+    .allClsMethod = 0,
+    .priority = 0,
 };
 
 /// 断言抛出时 `_storeServiceWithName:` 仍持有默认容器的锁；测试里补一次解锁，避免影响后续用例。
@@ -157,6 +285,7 @@ static void ZDMDCRebalanceLock(void) {
 }
 
 @interface ZDMDefaultContainerTests : XCTestCase
+
 @end
 
 @implementation ZDMDefaultContainerTests
@@ -217,8 +346,10 @@ static void ZDMDCRebalanceLock(void) {
     XCTAssertNotNil([ZDMOneForAll serviceWithName:name priority:7001 onlyFromCache:YES]);
     NSArray *services = [[ZDMOneForAll allInitializedObjects] allObjects];
     XCTAssertEqual([services filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id value, id bindings) {
-        return [value isKindOfClass:ZDMDCService.class];
-    }]].count, 1);
+                                 return [value isKindOfClass:ZDMDCService.class];
+                             }]]
+                       .count,
+                   1);
 }
 
 - (void)testZeroPriorityFallsBackToHighestRegisteredPriority {
@@ -255,7 +386,9 @@ static void ZDMDCRebalanceLock(void) {
 
 - (void)testRegisteringSamePriorityTwiceAssertsInDebug {
 #if DEBUG
-    [ZDMOneForAll registerService:@protocol(ZDMDCProbe) priority:7001 implementClass:ZDMDCService.class];
+    [ZDMOneForAll registerService:@protocol(ZDMDCProbe)
+                         priority:7001
+                   implementClass:ZDMDCService.class];
     XCTAssertThrows([ZDMOneForAll registerService:@protocol(ZDMDCProbe) priority:7001 implementClass:ZDMDCSecondService.class]);
     ZDMDCRebalanceLock();
 #else

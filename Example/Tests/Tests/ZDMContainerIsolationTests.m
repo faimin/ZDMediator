@@ -2,19 +2,45 @@
 
 // 夹具回调记录真实创建、广播与清理效果，便于多个用例复用。
 @implementation ZDMScopedTestService
-+ (NSString *)zdmScopedClassMarker { return @"scoped-class"; }
-- (void)receive { if (self.onEvent) self.onEvent(); }
-- (void)zdm_willDispose { if (self.onDispose) self.onDispose(); }
-- (void)zdm_setup { if (self.onSetup) self.onSetup(); }
+
++ (NSString *)zdmScopedClassMarker {
+    return @"scoped-class";
+}
+
+- (void)receive {
+    if (self.onEvent) {
+        self.onEvent();
+    }
+}
+
+- (void)zdm_willDispose {
+    if (self.onDispose) {
+        self.onDispose();
+    }
+}
+
+- (void)zdm_setup {
+    if (self.onSetup) {
+        self.onSetup();
+    }
+}
+
 @end
+
 @implementation ZDMScopedSecondService
+
 @end
+
 @implementation ZDMScopedThirdService
+
 @end
+
 @implementation ZDMScopedFourthService
+
 @end
 
 @interface ZDMContainerIsolationTests : XCTestCase
+
 @end
 
 @implementation ZDMContainerIsolationTests
@@ -89,9 +115,13 @@
 
 - (void)testFactoryNilAndCircularDependencyDoNotPublish {
     ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
-    [container registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
-        return [owner service:@protocol(ZDMScopedProbe) priority:0];
-    } broadcastPriority:0];
+    [container registerService:@protocol(ZDMScopedProbe)
+                      priority:0
+                implementClass:ZDMScopedTestService.class
+                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           return [owner service:@protocol(ZDMScopedProbe) priority:0];
+                       }
+             broadcastPriority:0];
     XCTAssertNil([container service:@protocol(ZDMScopedProbe) priority:0]);
     XCTAssertNil([container serviceWithName:NSStringFromProtocol(@protocol(ZDMScopedProbe)) priority:0 onlyFromCache:YES]);
     [container registerService:@protocol(ZDMScopedOther) priority:0 implementClass:ZDMScopedSecondService.class factory:nil broadcastPriority:0];

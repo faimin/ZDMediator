@@ -16,21 +16,27 @@
 static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector) {
     for (NSNumber *required in @[@YES, @NO]) {
         struct objc_method_description method = protocol_getMethodDescription(protocol, selector, required.boolValue, YES);
-        if (method.types) return [NSMethodSignature signatureWithObjCTypes:method.types];
+        if (method.types) {
+            return [NSMethodSignature signatureWithObjCTypes:method.types];
+        }
     }
     unsigned int count = 0;
     Protocol *__unsafe_unretained *parents = protocol_copyProtocolList(protocol, &count);
     NSMethodSignature *signature = nil;
-    for (unsigned int i = 0; i < count && !signature; i++) signature = zdm_protocolSignature(parents[i], selector);
+    for (unsigned int i = 0; i < count && !signature; i++) {
+        signature = zdm_protocolSignature(parents[i], selector);
+    }
     free(parents);
     return signature;
 }
 
 @interface ZDMBroadcastProxy ()
+
 @property (atomic, strong) id<NSFastEnumeration> targetSet;
 @property (nonatomic, weak) ZDMContainer *container;
 @property (nonatomic, strong) Protocol *interfaceProtocol;
 @property (nonatomic, assign) BOOL containerTargets;
+
 @end
 
 @implementation ZDMBroadcastProxy
@@ -54,7 +60,9 @@ static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector
 
 - (void)replaceTargetSet:(id<NSFastEnumeration>)targetSet {
     // 自定义集合仅属于旧 App 代理；类型化作用域不能接收或保留外部目标。
-    if (self.interfaceProtocol) return;
+    if (self.interfaceProtocol) {
+        return;
+    }
     self.targetSet = targetSet;
     self.containerTargets = NO; // 保留旧代理手动指定目标集合的行为。
 }
@@ -66,7 +74,9 @@ static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector
 #pragma mark - forward
 
 - (BOOL)conformsToProtocol:(Protocol *)aProtocol {
-    if (self.interfaceProtocol && protocol_conformsToProtocol(self.interfaceProtocol, aProtocol)) return YES;
+    if (self.interfaceProtocol && protocol_conformsToProtocol(self.interfaceProtocol, aProtocol)) {
+        return YES;
+    }
     for (id obj in [self zdm_targets]) {
         if ([obj conformsToProtocol:aProtocol]) {
             return YES;
@@ -87,7 +97,9 @@ static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)sel {
-    if (self.interfaceProtocol) return zdm_protocolSignature(self.interfaceProtocol, sel);
+    if (self.interfaceProtocol) {
+        return zdm_protocolSignature(self.interfaceProtocol, sel);
+    }
     NSMethodSignature *signature = nil;
     for (id obj in [self zdm_targets]) {
         signature = [obj methodSignatureForSelector:sel];
@@ -118,28 +130,34 @@ static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector
         [invocation setReturnValue:buffer];
         free(buffer);
     }
-    if (self.interfaceProtocol && (!container || ![container zdm_beginActivity])) return;
+    if (self.interfaceProtocol && (!container || ![container zdm_beginActivity])) {
+        return;
+    }
     @try {
-    for (id obj in [self zdm_targets]) {
-        if (self.interfaceProtocol && ![container zdm_canDeliver]) break;
-        SEL selector = invocation.selector;
-        if ([obj respondsToSelector:selector]) {
-            [invocation invokeWithTarget:obj];
-        } else if (object_isClass(obj)) {
-            // obj is class, but SEL is instance selector
-            if ([(Class)obj instancesRespondToSelector:selector]) {
-                [self _executeInstanceMethodWithCls:obj invocation:invocation];
+        for (id obj in [self zdm_targets]) {
+            if (self.interfaceProtocol && ![container zdm_canDeliver]) {
+                break;
             }
-        } else {
-            // obj is instance, but SEL is class selector
-            Class cls = [obj class];
-            if ([cls respondsToSelector:selector]) {
-                [invocation invokeWithTarget:cls];
+            SEL selector = invocation.selector;
+            if ([obj respondsToSelector:selector]) {
+                [invocation invokeWithTarget:obj];
+            } else if (object_isClass(obj)) {
+                // obj is class, but SEL is instance selector
+                if ([(Class)obj instancesRespondToSelector:selector]) {
+                    [self _executeInstanceMethodWithCls:obj invocation:invocation];
+                }
+            } else {
+                // obj is instance, but SEL is class selector
+                Class cls = [obj class];
+                if ([cls respondsToSelector:selector]) {
+                    [invocation invokeWithTarget:cls];
+                }
             }
         }
-    }
     } @finally {
-        if (self.interfaceProtocol) [container zdm_endActivity];
+        if (self.interfaceProtocol) {
+            [container zdm_endActivity];
+        }
     }
 }
 
@@ -150,6 +168,9 @@ static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector
     // 已绑定代理只解析所属容器；旧独立代理的类目标保留默认容器兼容路径。
     ZDMContainer *owner = self.container ?: ZDMOneForAll.shareInstance.defaultContainer;
     id object = [owner zdm_instanceForClass:cls];
-    if ([object respondsToSelector:invocation.selector]) [invocation invokeWithTarget:object];
+    if ([object respondsToSelector:invocation.selector]) {
+        [invocation invokeWithTarget:object];
+    }
 }
+
 @end

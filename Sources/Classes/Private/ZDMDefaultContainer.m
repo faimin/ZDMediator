@@ -64,7 +64,9 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 // App 兼容策略只保留历史调用语义，全部索引继承自容器实例。
 - (instancetype)initForLegacyApp {
     self = [super initForLegacyApp];
-    if (self) _legacyProxy = [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:nil];
+    if (self) {
+        _legacyProxy = [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:nil];
+    }
     return self;
 }
 
@@ -75,7 +77,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
         CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
         [self _loadRegisterFromMacho];
         CFAbsoluteTime end = CFAbsoluteTimeGetCurrent();
-        printf(">>>> times of read one for all macho：%f milliseconds\n", (end - start)*1000);
+        printf(">>>> times of read one for all macho：%f milliseconds\n", (end - start) * 1000);
     });
 }
 
@@ -185,8 +187,8 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
         // sort (降序)
         [lock lock];
-        [priorityDict enumerateKeysAndObjectsUsingBlock:^(NSString *_Nonnull key, NSMutableOrderedSet<NSNumber *> *_Nonnull obj, BOOL *_Nonnull stop) {
-            [obj sortUsingComparator:^NSComparisonResult(NSNumber *_Nonnull obj1, NSNumber *_Nonnull obj2) {
+        [priorityDict enumerateKeysAndObjectsUsingBlock:^(NSString * _Nonnull key, NSMutableOrderedSet<NSNumber *> * _Nonnull obj, BOOL * _Nonnull stop) {
+            [obj sortUsingComparator:^NSComparisonResult(NSNumber * _Nonnull obj1, NSNumber * _Nonnull obj2) {
                 return [obj2 compare:obj1];
             }];
         }];
@@ -476,7 +478,8 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
 - (void)registerResponder:(Protocol *)serviceProtocol
                  priority:(NSInteger)priority
-                  eventId:(NSString *)eventId arguments:(va_list)arguments {
+                  eventId:(NSString *)eventId
+                arguments:(va_list)arguments {
     if (!serviceProtocol) {
         return;
     }
@@ -496,7 +499,8 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
 - (void)registerResponder:(Protocol *)serviceProtocol
                  priority:(NSInteger)priority
-                selectors:(SEL)selector arguments:(va_list)arguments {
+                selectors:(SEL)selector
+                arguments:(va_list)arguments {
     if (!serviceProtocol) {
         return;
     }
@@ -518,7 +522,8 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 #pragma mark - Dispatch
 
 - (NSArray<id> *)dispatchWithProtocol:(Protocol *)protocol
-                           selector:(SEL)selector arguments:(va_list)arguments {
+                             selector:(SEL)selector
+                            arguments:(va_list)arguments {
     if (!protocol || !selector) {
         return @[];
     }
@@ -561,7 +566,8 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 }
 
 - (NSArray *)dispatchWithEventId:(NSString *)eventId
-                      selector:(SEL)selector arguments:(va_list)arguments {
+                        selector:(SEL)selector
+                       arguments:(va_list)arguments {
     if (!selector) {
         return @[];
     }
@@ -724,7 +730,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     }
 
     __block NSInteger position = NSNotFound;
-    [orderSet enumerateObjectsUsingBlock:^(ZDMEventResponder *_Nonnull obj, NSUInteger idx, BOOL *_Nonnull stop) {
+    [orderSet enumerateObjectsUsingBlock:^(ZDMEventResponder * _Nonnull obj, NSUInteger idx, BOOL * _Nonnull stop) {
         if (obj.priority <= priority) {
             [orderSet insertObject:respondModel atIndex:idx];
             position = idx;
@@ -742,7 +748,10 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
 /// - Parameters:
 ///   - onlyFromCache: 是否只是获取已存在的实例不自动创建, 默认为`false`
-- (id)_serviceWithName:(NSString *)serviceName priority:(NSInteger)priority needProxyWrap:(BOOL)needWrap onlyFromCache:(BOOL)onlyFromCache {
+- (id)_serviceWithName:(NSString *)serviceName
+              priority:(NSInteger)priority
+         needProxyWrap:(BOOL)needWrap
+         onlyFromCache:(BOOL)onlyFromCache {
     if (!serviceName) {
         return nil;
     }
@@ -790,7 +799,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     if (serviceInstance && needWrap) {
         ZDMProxy *proxyValue = [ZDMProxy proxyWithTarget:serviceInstance];
         __weak typeof(box) weakBox = box;
-        [proxyValue fixmeWithCallback:^id{
+        [proxyValue fixmeWithCallback:^id {
             __strong typeof(weakBox) box = weakBox;
             // 执行到这个闭包说明协议中不都是类方法，需要修改这个属性
             box.isAllClsMethod = NO;
@@ -940,7 +949,9 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
 - (ZDMBroadcastProxy *)proxy {
     // 每个默认容器独立加载一次，提前置位防止 initialize 回调重入。
-    if (_proxyDidLoad) return _legacyProxy;
+    if (_proxyDidLoad) {
+        return _legacyProxy;
+    }
     dispatch_once(&_proxyLoadToken, ^{
         _proxyDidLoad = YES;
         [_legacyProxy replaceTargetSet:[self allRegisterClasses]];
@@ -955,11 +966,14 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 - (id)zdm_instanceForClass:(Class)cls {
     // 类目标的按需解析同样留在所属默认容器，不使用其他单例状态。
     id value = [self _serviceInstaceWithClassName:NSStringFromClass(cls)];
-    if (value) return value;
+    if (value) {
+        return value;
+    }
     [self.lock lock];
     NSString *key = self.registerClassDict[NSStringFromClass(cls)].anyObject;
     ZDMServiceBox *box = key ? self.registerInfoDict[key] : nil;
     [self.lock unlock];
     return box.autoInit ? [self _serviceWithName:box.protocolName priority:box.priority needProxyWrap:NO] : nil;
 }
+
 @end
