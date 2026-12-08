@@ -10,7 +10,6 @@
     BOOL _legacyMode;
     BOOL _invalidated;
     NSUInteger _registrationOrder;
-    NSUInteger _generation;
     NSMutableSet<NSString *> *_creatingClasses;
     NSUInteger _activityDepth;
     BOOL _cleaning;
@@ -163,7 +162,6 @@
         [self removeService:NSProtocolFromString(previous.protocolName) priority:previous.priority];
     }
     self.registerInfoDict[key] = box;
-    self.registrationTokenDict[key] = nil;
     NSMutableSet *keys = self.registerClassDict[className];
     if (!keys) {
         self.registerClassDict[className] = keys = [NSMutableSet new];
@@ -291,15 +289,12 @@
         if (weakStore && !object_isClass(object)) {
             // 同类多协议共享缓存；还须核对缓存项身份，防止旧弱对象删除已指向新实例的别名。
             ZDMServiceItem *registeredItem = self.instanceDict[className];
-            NSObject *token = [NSObject new];
-            self.registrationTokenDict[key] = token;
-            NSUInteger generation = _generation;
             __weak typeof(self) weakSelf = self;
             // 析构可能发生在后台，切回主队列后还需核对当前注册归属。
             [object zdm_onDealloc:^(id target) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     ZDMContainer *owner = weakSelf;
-                    if (owner && !owner->_invalidated && owner->_generation == generation && owner.registrationTokenDict[key] == token && owner.instanceDict[className] == registeredItem) {
+                    if (owner && !owner->_invalidated && owner.registerInfoDict[key] == box && owner.instanceDict[className] == registeredItem) {
                         [owner removeService:protocol priority:priority];
                     }
                 });
@@ -322,7 +317,6 @@
     }
     NSString *className = NSStringFromClass(box.cls);
     self.registerInfoDict[key] = nil;
-    self.registrationTokenDict[key] = nil;
     [self.priorityDict[name] removeObject:@(priority)];
     NSMutableSet *keys = self.registerClassDict[className];
     [keys removeObject:key];
@@ -429,8 +423,6 @@
     }
     if (!_invalidated) {
         _invalidated = YES;
-        _generation++;
-        [self.registrationTokenDict removeAllObjects];
         [self.serviceResponderDict removeAllObjects];
     }
     [self zdm_drainDisposals];
