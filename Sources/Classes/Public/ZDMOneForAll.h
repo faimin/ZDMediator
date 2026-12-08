@@ -27,6 +27,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)shareInstance;
 
 /// App 默认容器，可作为房间容器的 `parent`，让房间服务回退解析 App 级服务。
+///
+/// 它与进程同寿命，不支持 `invalidate`；注册表和线程策略独立于普通 `ZDMContainer`，仍可在任意线程使用。
 + (ZDMContainer *)defaultContainer;
 
 #pragma mark - Set

@@ -416,6 +416,25 @@ static void ZDMDCRebalanceLock(void) {
     XCTAssertEqual(factoryCalls, 1);
 }
 
+- (void)testInheritedContainerApisUseDefaultContainerSemantics {
+    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+    [container registerService:@protocol(ZDMDCProbe) priority:7001 implementClass:ZDMDCService.class factory:nil broadcastPriority:1];
+    [container registerService:@protocol(ZDMDCProbe) priority:7002 implementClass:ZDMDCSecondService.class factory:nil broadcastPriority:9];
+    XCTAssertNotNil([self probeAt:7001]);
+    XCTAssertNotNil([self probeAt:7002]);
+    // 类型化广播只投递已创建的实例，并且按广播优先级从高到低；最后返回的是优先级最低者。
+    id<ZDMDCProbe> proxy = [container broadcastProxyForProtocol:@protocol(ZDMDCProbe)];
+    XCTAssertEqualObjects([proxy marker], @"service:default");
+    // 失效只用于独立容器：默认容器忽略请求，旧 API 继续可用。
+    [container invalidate];
+    XCTAssertFalse(container.isInvalidated);
+    XCTAssertNotNil([self probeAt:7001]);
+    // 继承的移除接口走默认容器自己的移除语义。
+    XCTAssertTrue([container removeService:@protocol(ZDMDCProbe) priority:7001]);
+    XCTAssertNil([self probeAt:7001]);
+    XCTAssertNotNil([self probeAt:7002]);
+}
+
 - (void)testRegisteringNilProtocolIsIgnored {
     Protocol *nilProtocol = nil;
     NSUInteger before = [ZDMOneForAll allRegisterClasses].count;

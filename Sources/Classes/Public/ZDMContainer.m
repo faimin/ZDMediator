@@ -7,7 +7,14 @@
 #import <objc/runtime.h>
 
 @implementation ZDMContainer {
-    BOOL _legacyMode;
+    /// { key(protocol+priority): ZDMServiceBox }
+    NSMutableDictionary<NSString *, ZDMServiceBox *> *_serviceBoxes;
+    /// { key(className): [protocol+priority] }
+    NSMutableDictionary<NSString *, NSMutableSet<NSString *> *> *_classKeys;
+    /// { key(protocol): [priority] }
+    NSMutableDictionary<NSString *, NSMutableOrderedSet<NSNumber *> *> *_servicePriorities;
+    /// { key(className): ZDMServiceItem }，同一个类注册多个协议时共享实例。
+    NSMutableDictionary<NSString *, ZDMServiceItem *> *_instanceItems;
     BOOL _invalidated;
     NSUInteger _registrationOrder;
     NSMutableSet<NSString *> *_creatingClasses;
@@ -29,25 +36,14 @@
     if (self = [super init]) {
         _parent = parent;
         _context = context;
-        _lock = [ZDMLock new];
-        _registerInfoDict = [NSMutableDictionary new];
-        _registerClassDict = [NSMutableDictionary new];
-        _priorityDict = [NSMutableDictionary new];
-        _instanceDict = [NSMutableDictionary new];
-        _registrationTokenDict = [NSMutableDictionary new];
-        _serviceResponderDict = [NSMutableDictionary new];
+        _serviceBoxes = [NSMutableDictionary new];
+        _classKeys = [NSMutableDictionary new];
+        _servicePriorities = [NSMutableDictionary new];
+        _instanceItems = [NSMutableDictionary new];
         _creatingClasses = [NSMutableSet new];
         _completions = [NSMutableArray new];
         _pendingDisposals = [NSMutableArray new];
         _disposedObjects = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
-    }
-    return self;
-}
-
-- (instancetype)initForLegacyApp {
-    self = [self initWithContext:nil parent:nil];
-    if (self) {
-        _legacyMode = YES;
     }
     return self;
 }
@@ -64,7 +60,7 @@
             [detached addObject:object];
         }
     }
-    for (ZDMServiceItem *item in _instanceDict.allValues) {
+    for (ZDMServiceItem *item in _instanceItems.allValues) {
         [item detachObject];
     }
     ZDMContext *context = _context;
@@ -95,8 +91,7 @@
 #pragma mark - State
 
 - (BOOL)zdm_checkThread {
-    // App 默认容器沿用旧 API 的语义（内部加锁，可在任意线程使用）；独立容器只允许主线程。
-    BOOL correct = _legacyMode || NSThread.isMainThread;
+    BOOL correct = NSThread.isMainThread;
     if (!correct) {
         NSLog(@"ZDMContainer: 请在主线程访问容器");
 #if DEBUG
@@ -157,19 +152,19 @@
 - (void)zdm_storeBox:(ZDMServiceBox *)box {
     NSString *key = [self zdm_key:box.protocolName priority:box.priority];
     NSString *className = NSStringFromClass(box.cls);
-    ZDMServiceBox *previous = self.registerInfoDict[key];
+    ZDMServiceBox *previous = _serviceBoxes[key];
     if (previous && previous.cls != box.cls) {
         [self removeService:NSProtocolFromString(previous.protocolName) priority:previous.priority];
     }
-    self.registerInfoDict[key] = box;
-    NSMutableSet *keys = self.registerClassDict[className];
+    _serviceBoxes[key] = box;
+    NSMutableSet *keys = _classKeys[className];
     if (!keys) {
-        self.registerClassDict[className] = keys = [NSMutableSet new];
+        _classKeys[className] = keys = [NSMutableSet new];
     }
     [keys addObject:key];
-    NSMutableOrderedSet *priorities = self.priorityDict[box.protocolName];
+    NSMutableOrderedSet *priorities = _servicePriorities[box.protocolName];
     if (!priorities) {
-        self.priorityDict[box.protocolName] = priorities = [NSMutableOrderedSet new];
+        _servicePriorities[box.protocolName] = priorities = [NSMutableOrderedSet new];
     }
     [priorities addObject:@(box.priority)];
     [priorities sortUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
@@ -187,18 +182,18 @@
     if (![self zdm_canDeliver] || !serviceName) {
         return nil;
     }
-    NSOrderedSet *priorities = self.priorityDict[serviceName];
+    NSOrderedSet *priorities = _servicePriorities[serviceName];
     NSInteger originalPriority = priority;
     if (priority == 0 && ![priorities containsObject:@0] && priorities.count) {
         priority = [priorities.firstObject integerValue];
     }
-    ZDMServiceBox *box = self.registerInfoDict[[self zdm_key:serviceName priority:priority]];
+    ZDMServiceBox *box = _serviceBoxes[[self zdm_key:serviceName priority:priority]];
     // 本地没有该注册时才回退父容器；本地注册始终优先。
     if (!box) {
         return [self zdm_parentServiceWithName:serviceName priority:originalPriority onlyFromCache:onlyFromCache];
     }
     NSString *className = NSStringFromClass(box.cls);
-    id object = self.instanceDict[className].obj;
+    id object = _instanceItems[className].obj;
     if (!object && !onlyFromCache && box.autoInit) {
         // 同栈循环不暴露半初始化对象，允许工厂自行处理 nil 依赖。
         if ([_creatingClasses containsObject:className]) {
@@ -217,20 +212,20 @@
                 object = [[box.cls alloc] init];
             }
             // 工厂可能改写注册，已失去归属的创建结果不能再运行 setup。
-            if (object && !_invalidated && self.registerInfoDict[key] == box && [object respondsToSelector:@selector(zdm_setup)]) {
+            if (object && !_invalidated && _serviceBoxes[key] == box && [object respondsToSelector:@selector(zdm_setup)]) {
                 [object zdm_setup];
             }
             if (object) {
                 // 工厂/setup 也可能经同类的其他协议接管共享缓存，发布前必须一并核对。
-                id cached = self.instanceDict[className].obj;
-                if (_invalidated || self.registerInfoDict[key] != box || (cached && cached != object)) {
+                id cached = _instanceItems[className].obj;
+                if (_invalidated || _serviceBoxes[key] != box || (cached && cached != object)) {
                     // 工厂/setup 可以把同一对象手动接管到新注册；只清理确实无主的结果。
                     if (![self zdm_ownsObject:object]) {
                         [_pendingDisposals addObject:object];
                     }
                     object = nil;
                 } else if (!cached) {
-                    self.instanceDict[className] = [ZDMServiceItem itemWithStrongObj:object weakObj:nil];
+                    _instanceItems[className] = [ZDMServiceItem itemWithStrongObj:object weakObj:nil];
                 }
             }
         } @finally {
@@ -238,7 +233,7 @@
             [self zdm_endActivity];
         }
         // 退出活动时会执行延迟清理，它可能移除刚发布的结果或使容器失效。
-        if (object && (_invalidated || self.instanceDict[className].obj != object)) {
+        if (object && (_invalidated || _instanceItems[className].obj != object)) {
             object = nil;
         }
     }
@@ -275,12 +270,12 @@
         [self zdm_storeBox:box];
         NSString *key = [self zdm_key:box.protocolName priority:priority];
         NSString *className = NSStringFromClass(box.cls);
-        ZDMServiceItem *previousItem = self.instanceDict[className];
+        ZDMServiceItem *previousItem = _instanceItems[className];
         // 同一个对象以相同持有方式注册多个别名时复用缓存项，别名的清理回调才能共享同一个身份。
         BOOL reusable = object == previousItem.obj && (weakStore ? previousItem.weakObj == object : previousItem.strongObj == object);
         if (!reusable) {
             id previous = [previousItem detachObject];
-            self.instanceDict[className] = [ZDMServiceItem itemWithStrongObj:weakStore ? nil : object weakObj:weakStore ? object : nil];
+            _instanceItems[className] = [ZDMServiceItem itemWithStrongObj:weakStore ? nil : object weakObj:weakStore ? object : nil];
             if (previous && previous != object) {
                 [_pendingDisposals addObject:previous];
                 [self zdm_drainDisposals];
@@ -288,13 +283,13 @@
         }
         if (weakStore && !object_isClass(object)) {
             // 同类多协议共享缓存；还须核对缓存项身份，防止旧弱对象删除已指向新实例的别名。
-            ZDMServiceItem *registeredItem = self.instanceDict[className];
+            ZDMServiceItem *registeredItem = _instanceItems[className];
             __weak typeof(self) weakSelf = self;
             // 析构可能发生在后台，切回主队列后还需核对当前注册归属。
             [object zdm_onDealloc:^(id target) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     ZDMContainer *owner = weakSelf;
-                    if (owner && !owner->_invalidated && owner.registerInfoDict[key] == box && owner.instanceDict[className] == registeredItem) {
+                    if (owner && !owner->_invalidated && owner->_serviceBoxes[key] == box && owner->_instanceItems[className] == registeredItem) {
                         [owner removeService:protocol priority:priority];
                     }
                 });
@@ -311,19 +306,19 @@
     }
     NSString *name = NSStringFromProtocol(protocol);
     NSString *key = [self zdm_key:name priority:priority];
-    ZDMServiceBox *box = self.registerInfoDict[key];
+    ZDMServiceBox *box = _serviceBoxes[key];
     if (!box) {
         return NO;
     }
     NSString *className = NSStringFromClass(box.cls);
-    self.registerInfoDict[key] = nil;
-    [self.priorityDict[name] removeObject:@(priority)];
-    NSMutableSet *keys = self.registerClassDict[className];
+    _serviceBoxes[key] = nil;
+    [_servicePriorities[name] removeObject:@(priority)];
+    NSMutableSet *keys = _classKeys[className];
     [keys removeObject:key];
     if (!keys.count) {
-        ZDMServiceItem *item = self.instanceDict[className];
-        self.instanceDict[className] = nil;
-        self.registerClassDict[className] = nil;
+        ZDMServiceItem *item = _instanceItems[className];
+        _instanceItems[className] = nil;
+        _classKeys[className] = nil;
         id object = [item detachObject];
         if (object) {
             [_pendingDisposals addObject:object];
@@ -344,30 +339,11 @@
 
 - (NSArray *)zdm_orderedTargets {
     // 此内部快照也供 Invalidating 阶段清理使用，不再走公开获取入口。
-    NSArray *boxes = [self.registerInfoDict.allValues sortedArrayUsingComparator:^NSComparisonResult(ZDMServiceBox *a, ZDMServiceBox *b) {
-        if (a.broadcastPriority != b.broadcastPriority) {
-            return a.broadcastPriority > b.broadcastPriority ? NSOrderedAscending : NSOrderedDescending;
-        }
-        if (a.registrationOrder == b.registrationOrder) {
-            return NSOrderedSame;
-        }
-        return a.registrationOrder < b.registrationOrder ? NSOrderedAscending : NSOrderedDescending;
-    }];
-    // 服务可以自定义 isEqual:/hash；只按真实指针去重，保持所有不同实例及优先级顺序。
-    NSMutableArray *targets = [NSMutableArray new];
-    NSHashTable *seen = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality | NSPointerFunctionsStrongMemory];
-    for (ZDMServiceBox *box in boxes) {
-        id value = self.instanceDict[NSStringFromClass(box.cls)].obj;
-        if (value && ![seen containsObject:value]) {
-            [seen addObject:value];
-            [targets addObject:value];
-        }
-    }
-    return targets;
+    return ZDMOrderedTargets(_serviceBoxes, _instanceItems);
 }
 
 - (id)zdm_instanceForClass:(Class)cls {
-    return self.instanceDict[NSStringFromClass(cls)].obj;
+    return _instanceItems[NSStringFromClass(cls)].obj;
 }
 
 - (id)broadcastProxyForProtocol:(Protocol *)protocol {
@@ -394,7 +370,7 @@
 }
 
 - (BOOL)zdm_ownsObject:(id)object {
-    for (ZDMServiceItem *item in self.instanceDict.allValues) {
+    for (ZDMServiceItem *item in _instanceItems.allValues) {
         if (item.obj == object) {
             return YES;
         }
@@ -423,7 +399,6 @@
     }
     if (!_invalidated) {
         _invalidated = YES;
-        [self.serviceResponderDict removeAllObjects];
     }
     [self zdm_drainDisposals];
 }
@@ -442,13 +417,13 @@
                 detachedStorage = YES;
                 NSArray *targets = [self zdm_orderedTargets];
                 [_pendingDisposals addObjectsFromArray:targets];
-                for (ZDMServiceItem *item in self.instanceDict.allValues) {
+                for (ZDMServiceItem *item in _instanceItems.allValues) {
                     [item detachObject];
                 }
-                [self.instanceDict removeAllObjects];
-                [self.registerInfoDict removeAllObjects];
-                [self.registerClassDict removeAllObjects];
-                [self.priorityDict removeAllObjects];
+                [_instanceItems removeAllObjects];
+                [_serviceBoxes removeAllObjects];
+                [_classKeys removeAllObjects];
+                [_servicePriorities removeAllObjects];
             }
             NSArray *objects = [_pendingDisposals copy];
             [_pendingDisposals removeAllObjects];
