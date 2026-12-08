@@ -3,8 +3,10 @@
 #import "ZDMBroadcastProxy.h"
 
 NS_ASSUME_NONNULL_BEGIN
+
 // 仅供旧外观使用的私有策略，共享 ZDMContainer 的实例级存储。
 @interface ZDMDefaultContainer : ZDMContainer
+
 #pragma mark - Set
 
 /// register implementer Class to map
@@ -83,7 +85,8 @@ NS_ASSUME_NONNULL_BEGIN
 ///   - eventId: multi event
 - (void)registerResponder:(Protocol *)serviceProtocol
                  priority:(NSInteger)priority
-                  eventId:(NSString *)eventId arguments:(va_list)arguments;
+                  eventId:(NSString *)eventId
+                arguments:(va_list)arguments;
 
 /// register SEL event to service module, match with `+dispatchWithEventSelAndArgs:`
 ///
@@ -93,7 +96,8 @@ NS_ASSUME_NONNULL_BEGIN
 ///   - selector: multi SEL event, end with nil
 - (void)registerResponder:(Protocol *)serviceProtocol
                  priority:(NSInteger)priority
-                selectors:(SEL)selector arguments:(va_list)arguments;
+                selectors:(SEL)selector
+                arguments:(va_list)arguments;
 
 #pragma mark - Dispatch
 
@@ -109,7 +113,8 @@ NS_ASSUME_NONNULL_BEGIN
 ///   - selector: SEL and multi any type paramters, end with nil
 /// - Returns: values of methods result
 - (NSArray<id> *)dispatchWithProtocol:(Protocol *)protocol
-                          selector:(SEL)selector arguments:(va_list)arguments;
+                             selector:(SEL)selector
+                            arguments:(va_list)arguments;
 
 /// dispatch event with eventId, match with `+registerResponder:priority:eventId:`
 ///
@@ -123,7 +128,8 @@ NS_ASSUME_NONNULL_BEGIN
 ///   - selector: SEL and multi any type paramters, end with nil
 /// - Returns: values of methods result
 - (NSArray<id> *)dispatchWithEventId:(NSString *)eventId
-                         selector:(SEL)selector arguments:(va_list)arguments;
+                            selector:(SEL)selector
+                           arguments:(va_list)arguments;
 
 /// dispatch event with SEL as eventId, match with `+registerResponder:priority:selectors:`
 ///
@@ -157,4 +163,5 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSOrderedSet<Class> *)allRegisterClasses;
 
 @end
+
 NS_ASSUME_NONNULL_END

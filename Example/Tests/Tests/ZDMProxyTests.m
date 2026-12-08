@@ -4,36 +4,64 @@
 
 // 代理在转发失败时必须返回零值而不是崩溃，这里逐条固定它的转发策略。
 @interface ZDMProxyTarget : NSObject
+
 - (NSString *)name;
 - (BOOL)flag;
 - (NSInteger)number;
 - (CGRect)rect;
 + (NSString *)kindName;
+
 @end
+
 @implementation ZDMProxyTarget
-- (NSString *)name { return @"instance-name"; }
-- (BOOL)flag { return YES; }
-- (NSInteger)number { return 42; }
-- (CGRect)rect { return CGRectMake(1, 2, 3, 4); }
-+ (NSString *)kindName { return @"class-kind"; }
+
+- (NSString *)name {
+    return @"instance-name";
+}
+
+- (BOOL)flag {
+    return YES;
+}
+
+- (NSInteger)number {
+    return 42;
+}
+
+- (CGRect)rect {
+    return CGRectMake(1, 2, 3, 4);
+}
+
++ (NSString *)kindName {
+    return @"class-kind";
+}
+
 @end
 
 // 自己声明方法签名但并不真正响应该方法，用来覆盖“无返回值也要安全结束”的路径。
 @interface ZDMProxyGhostTarget : NSObject
+
 @end
+
 @implementation ZDMProxyGhostTarget
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)selector {
-    if (selector == NSSelectorFromString(@"ghostVoid")) return [NSMethodSignature signatureWithObjCTypes:"v@:"];
+    if (selector == NSSelectorFromString(@"ghostVoid")) {
+        return [NSMethodSignature signatureWithObjCTypes:"v@:"];
+    }
     return [super methodSignatureForSelector:selector];
 }
+
 @end
 
 @interface ZDMProxyTests : XCTestCase
+
 @end
 
 @implementation ZDMProxyTests
 
-- (id)proxyFor:(id)target { return [ZDMProxy proxyWithTarget:target]; }
+- (id)proxyFor:(id)target {
+    return [ZDMProxy proxyWithTarget:target];
+}
 
 - (void)testInstanceSelectorsAreForwardedToTarget {
     // 代理只弱引用目标，测试必须自己持有目标对象。
@@ -77,20 +105,27 @@
     XCTAssertNil([(id)proxy name]);
     __block NSInteger callbacks = 0;
     ZDMProxyTarget *repaired = [ZDMProxyTarget new];
-    [proxy fixmeWithCallback:^id{
+    [proxy fixmeWithCallback:^id {
         callbacks++;
         return repaired;
     }];
     XCTAssertEqualObjects([(id)proxy name], @"instance-name");
     XCTAssertEqual(callbacks, 1);
     // 修复结果仍不响应该方法时，回退为零值。
-    [proxy fixmeWithCallback:^id{ return [NSObject new]; }];
+    [proxy fixmeWithCallback:^id {
+        return [NSObject new];
+    }];
     XCTAssertNil([(id)proxy name]);
-    [proxy fixmeWithCallback:^id{ return nil; }];
+    [proxy fixmeWithCallback:^id {
+        return nil;
+    }];
     XCTAssertNil([(id)proxy name]);
     // 类方法仍直接响应，不会触发修复。
     callbacks = 0;
-    [proxy fixmeWithCallback:^id{ callbacks++; return nil; }];
+    [proxy fixmeWithCallback:^id {
+        callbacks++;
+        return nil;
+    }];
     XCTAssertEqualObjects([(id)proxy kindName], @"class-kind");
     XCTAssertEqual(callbacks, 0);
 }

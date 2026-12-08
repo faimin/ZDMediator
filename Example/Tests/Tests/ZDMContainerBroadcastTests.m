@@ -1,9 +1,11 @@
 #import "ZDMContainerTestSupport.h"
 
 @interface ZDMContainerBroadcastTests : XCTestCase
+
 @end
 
 @implementation ZDMContainerBroadcastTests
+
 - (void)testBroadcastOrdersOnlyInitializedServices {
     ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
     NSMutableArray *events = [NSMutableArray new];
@@ -12,12 +14,18 @@
     __block NSInteger creations = 0;
     for (NSInteger i = 0; i < 4; i++) {
         // 查找优先级和广播优先级刻意不同，避免测试混淆两种身份。
-        [container registerService:@protocol(ZDMScopedProbe) priority:i + 1 implementClass:classes[i] factory:^id(ZDMContainer *owner, ZDMContext *context) {
-            creations++;
-            ZDMScopedTestService *object = [classes[i] new];
-            object.onEvent = ^{ [events addObject:priorities[i]]; };
-            return object;
-        } broadcastPriority:[priorities[i] integerValue]];
+        [container registerService:@protocol(ZDMScopedProbe)
+                          priority:i + 1
+                    implementClass:classes[i]
+                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                               creations++;
+                               ZDMScopedTestService *object = [classes[i] new];
+                               object.onEvent = ^{
+                                   [events addObject:priorities[i]];
+                               };
+                               return object;
+                           }
+                 broadcastPriority:[priorities[i] integerValue]];
     }
     [container service:@protocol(ZDMScopedProbe) priority:4];
     [container service:@protocol(ZDMScopedProbe) priority:1];
@@ -80,4 +88,5 @@
         [proxy replaceTargetSet:[ZDMOneForAll allRegisterClasses]];
     }
 }
+
 @end

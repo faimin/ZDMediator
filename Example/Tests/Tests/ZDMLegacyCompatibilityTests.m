@@ -4,28 +4,51 @@
 
 // 使用独立协议隔离全局注册，固定重构前已有的 App 调用语义。
 @protocol ZDMLegacyProbe <ZDMCommonProtocol>
+
 - (NSString *)marker;
+
 @end
+
 @protocol ZDMLegacyAlias <ZDMCommonProtocol>
+
 - (NSString *)marker;
+
 @end
+
 @protocol ZDMLegacyClassProbe <NSObject>
+
 + (NSString *)classMarker;
+
 @end
 
 @interface ZDMLegacyObject : NSObject <ZDMLegacyProbe, ZDMLegacyAlias>
+
 @property (nonatomic, copy) NSString *value;
+
 @end
+
 @implementation ZDMLegacyObject
-- (NSString *)marker { return self.value; }
+
+- (NSString *)marker {
+    return self.value;
+}
+
 @end
+
 @interface ZDMLegacyClassObject : NSObject <ZDMLegacyClassProbe>
+
 @end
+
 @implementation ZDMLegacyClassObject
-+ (NSString *)classMarker { return @"class"; }
+
++ (NSString *)classMarker {
+    return @"class";
+}
+
 @end
 
 @interface ZDMLegacyCompatibilityTests : XCTestCase
+
 @end
 
 @implementation ZDMLegacyCompatibilityTests
@@ -94,11 +117,15 @@
     appObject.value = @"app";
     [ZDMOneForAll manualRegisterService:@protocol(ZDMLegacyProbe) priority:42 implementer:appObject weakStore:NO];
     ZDMContainer *scope = [[ZDMContainer alloc] initWithContext:nil];
-    [scope registerService:@protocol(ZDMLegacyProbe) priority:42 implementClass:ZDMLegacyObject.class factory:^id(ZDMContainer *owner, ZDMContext *context) {
-        ZDMLegacyObject *value = [ZDMLegacyObject new];
-        value.value = @"scope";
-        return value;
-    } broadcastPriority:0];
+    [scope registerService:@protocol(ZDMLegacyProbe)
+                  priority:42
+            implementClass:ZDMLegacyObject.class
+                   factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       ZDMLegacyObject *value = [ZDMLegacyObject new];
+                       value.value = @"scope";
+                       return value;
+                   }
+         broadcastPriority:0];
     XCTAssertEqualObjects([(id<ZDMLegacyProbe>)[scope service:@protocol(ZDMLegacyProbe) priority:42] marker], @"scope");
     XCTAssertEqualObjects([(id<ZDMLegacyProbe>)[ZDMOneForAll service:@protocol(ZDMLegacyProbe) priority:42] marker], @"app");
     [scope invalidate];

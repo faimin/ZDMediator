@@ -10,8 +10,6 @@ import Testing
 import ZDMediator
 
 struct Test {
-    // MARK: Nested Types
-
     @objc
     protocol AProtocol {
         func foo(age: Int) -> String
@@ -25,11 +23,8 @@ struct Test {
         }
     }
 
-    // MARK: Functions
-
     @available(iOS 13.0.0, *)
-    @Test
-    func mediator() async throws {
+    @Test func mediator() async throws {
         // Write your test here and use APIs like `#expect(...)` to check expected conditions.
         let a = APerson()
         ZDMOneForAll<AProtocol>.manualRegisterService(AProtocol.self, implementer: a)
