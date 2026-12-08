@@ -34,7 +34,7 @@
     self = [super init];
     // alloc/new 仍返回旧单例，重复 init 不能重置已注册服务。
     if (self && !_defaultContainer) {
-        _defaultContainer = [[ZDMDefaultContainer alloc] initForLegacyApp];
+        _defaultContainer = [[ZDMDefaultContainer alloc] initForApp];
     }
     return self;
 }

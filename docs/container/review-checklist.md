@@ -27,7 +27,7 @@
 ## 广播和失效
 
 - [ ] 类型化代理只访问所属容器已初始化实例。
-- [ ] `replaceTargetSet:` 的旧行为只对 legacy proxy 有效。
+- [ ] `replaceTargetSet:` 的旧行为只对 App 代理有效。
 - [ ] 广播顺序遵守 broadcast priority 和注册顺序。
 - [ ] 广播中调用 invalidate 会停止后续目标，但允许当前回调返回。
 - [ ] 重复 invalidate 不重复 dispose；所有 completion 都执行一次。
