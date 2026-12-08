@@ -1,5 +1,20 @@
 #import "ZDMContainerTestSupport.h"
 
+// 类型化代理要从协议本身解析类方法签名，空容器也不例外。
+@protocol ZDMScopedClassProbe <NSObject>
+
++ (NSString *)zdmScopedClassMarker;
+
+@optional
+
++ (NSString *)zdmScopedOptionalClassMarker;
+
+@end
+
+@protocol ZDMScopedClassChild <ZDMScopedClassProbe>
+
+@end
+
 @interface ZDMContainerBroadcastTests : XCTestCase
 
 @end
@@ -74,6 +89,20 @@
     [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:ZDMScopedTestService.class weakStore:NO];
     id<ZDMScopedProbe> proxy = [container broadcastProxyForProtocol:@protocol(ZDMScopedProbe)];
     XCTAssertNoThrow([proxy receive]);
+    [container invalidate];
+}
+
+- (void)testTypedProxyForwardsProtocolClassMethods {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    id proxy = [container broadcastProxyForProtocol:@protocol(ZDMScopedClassChild)];
+    // 没有目标时，继承协议中的必选和可选类方法也保持确定的空返回值。
+    XCTAssertNoThrow(XCTAssertNil([proxy performSelector:@selector(zdmScopedClassMarker)]));
+    XCTAssertNoThrow(XCTAssertNil([proxy performSelector:@selector(zdmScopedOptionalClassMarker)]));
+    // 类对象目标直接响应类方法；实例目标则转发给它的类。
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:ZDMScopedTestService.class weakStore:NO];
+    XCTAssertEqualObjects([proxy performSelector:@selector(zdmScopedClassMarker)], @"scoped-class");
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:[ZDMScopedSecondService new] weakStore:NO];
+    XCTAssertEqualObjects([proxy performSelector:@selector(zdmScopedClassMarker)], @"scoped-class");
     [container invalidate];
 }
 

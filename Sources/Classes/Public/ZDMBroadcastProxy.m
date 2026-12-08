@@ -12,12 +12,14 @@
 #import "ZDMContainer+Private.h"
 #import "ZDMBroadcastProxy+Private.h"
 
-// 递归读取可选/必选实例方法，空容器也能保持完整参数与返回类型。
+// 递归读取可选/必选的实例方法和类方法，空容器也能保持完整参数与返回类型。
 static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector) {
-    for (NSNumber *required in @[@YES, @NO]) {
-        struct objc_method_description method = protocol_getMethodDescription(protocol, selector, required.boolValue, YES);
-        if (method.types) {
-            return [NSMethodSignature signatureWithObjCTypes:method.types];
+    for (NSNumber *instance in @[@YES, @NO]) {
+        for (NSNumber *required in @[@YES, @NO]) {
+            struct objc_method_description method = protocol_getMethodDescription(protocol, selector, required.boolValue, instance.boolValue);
+            if (method.types) {
+                return [NSMethodSignature signatureWithObjCTypes:method.types];
+            }
         }
     }
     unsigned int count = 0;

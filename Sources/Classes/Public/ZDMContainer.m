@@ -207,6 +207,7 @@
             NSLog(@"ZDMContainer: 检测到循环创建 %@", className);
             return nil;
         }
+        NSString *key = [self zdm_key:serviceName priority:priority];
         [_creatingClasses addObject:className];
         [self zdm_beginActivity];
         @try {
@@ -217,32 +218,30 @@
             } else {
                 object = [[box.cls alloc] init];
             }
-            NSString *key = [self zdm_key:serviceName priority:priority];
             // 工厂可能改写注册，已失去归属的创建结果不能再运行 setup。
             if (object && !_invalidated && self.registerInfoDict[key] == box && [object respondsToSelector:@selector(zdm_setup)]) {
                 [object zdm_setup];
             }
             if (object) {
-                if (_invalidated || self.registerInfoDict[key] != box) {
+                // 工厂/setup 也可能经同类的其他协议接管共享缓存，发布前必须一并核对。
+                id cached = self.instanceDict[className].obj;
+                if (_invalidated || self.registerInfoDict[key] != box || (cached && cached != object)) {
                     // 工厂/setup 可以把同一对象手动接管到新注册；只清理确实无主的结果。
-                    BOOL owned = NO;
-                    for (ZDMServiceItem *item in self.instanceDict.allValues) {
-                        if (item.obj == object) {
-                            owned = YES;
-                            break;
-                        }
-                    }
-                    if (!owned) {
+                    if (![self zdm_ownsObject:object]) {
                         [_pendingDisposals addObject:object];
                     }
                     object = nil;
-                } else {
+                } else if (!cached) {
                     self.instanceDict[className] = [ZDMServiceItem itemWithStrongObj:object weakObj:nil];
                 }
             }
         } @finally {
             [_creatingClasses removeObject:className];
             [self zdm_endActivity];
+        }
+        // 退出活动时会执行延迟清理，它可能移除刚发布的结果或使容器失效。
+        if (object && (_invalidated || self.instanceDict[className].obj != object)) {
+            object = nil;
         }
     }
     return object ? [ZDMProxy proxyWithTarget:object] : nil;
@@ -279,11 +278,15 @@
         NSString *key = [self zdm_key:box.protocolName priority:priority];
         NSString *className = NSStringFromClass(box.cls);
         ZDMServiceItem *previousItem = self.instanceDict[className];
-        id previous = [previousItem detachObject];
-        self.instanceDict[className] = [ZDMServiceItem itemWithStrongObj:weakStore ? nil : object weakObj:weakStore ? object : nil];
-        if (previous && previous != object) {
-            [_pendingDisposals addObject:previous];
-            [self zdm_drainDisposals];
+        // 同一个对象以相同持有方式注册多个别名时复用缓存项，别名的清理回调才能共享同一个身份。
+        BOOL reusable = object == previousItem.obj && (weakStore ? previousItem.weakObj == object : previousItem.strongObj == object);
+        if (!reusable) {
+            id previous = [previousItem detachObject];
+            self.instanceDict[className] = [ZDMServiceItem itemWithStrongObj:weakStore ? nil : object weakObj:weakStore ? object : nil];
+            if (previous && previous != object) {
+                [_pendingDisposals addObject:previous];
+                [self zdm_drainDisposals];
+            }
         }
         if (weakStore && !object_isClass(object)) {
             // 同类多协议共享缓存；还须核对缓存项身份，防止旧弱对象删除已指向新实例的别名。
@@ -396,6 +399,15 @@
     [self zdm_drainDisposals];
 }
 
+- (BOOL)zdm_ownsObject:(id)object {
+    for (ZDMServiceItem *item in self.instanceDict.allValues) {
+        if (item.obj == object) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 #pragma mark - Invalidate
 
 - (void)invalidate {
@@ -449,7 +461,8 @@
             NSArray *objects = [_pendingDisposals copy];
             [_pendingDisposals removeAllObjects];
             for (id object in objects) {
-                if ([_disposedObjects containsObject:object]) {
+                // 排队之后又被重新注册的对象仍属于当前缓存，不能清理。
+                if ([_disposedObjects containsObject:object] || [self zdm_ownsObject:object]) {
                     continue;
                 }
                 [_disposedObjects addObject:object];
