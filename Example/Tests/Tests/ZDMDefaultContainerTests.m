@@ -679,9 +679,9 @@ static void ZDMDCRebalanceLock(void) {
     XCTAssertNil([ZDMOneForAll serviceWithName:name priority:0 onlyFromCache:YES]);
 }
 
-#pragma mark - Legacy broadcast proxy
+#pragma mark - App broadcast proxy
 
-- (void)testLegacyProxyCreatesLazyInstanceForRegisteredClass {
+- (void)testAppProxyCreatesLazyInstanceForRegisteredClass {
     id<ZDMDCBroadcastProtocol> proxy = (id<ZDMDCBroadcastProtocol>)ZDMOneForAll.shareInstance.proxy;
     XCTAssertTrue([(id)proxy respondsToSelector:@selector(zdmDCBroadcastPing:)]);
     NSString *name = NSStringFromProtocol(@protocol(ZDMDCBroadcastProtocol));

@@ -107,7 +107,7 @@
     [container invalidate];
 }
 
-- (void)testLegacyProxyForwardsClassSelectorsToInstanceTargets {
+- (void)testAppProxyForwardsClassSelectorsToInstanceTargets {
     // 旧代理允许自定义目标集合：实例目标上调用类方法时，转发到它的类。
     ZDMBroadcastProxy *proxy = ZDMOneForAll.shareInstance.proxy;
     ZDMScopedTestService *service = [ZDMScopedTestService new];

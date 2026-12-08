@@ -38,4 +38,4 @@ id<RoomEvent> events = [container broadcastProxyForProtocol:@protocol(RoomEvent)
 - [架构与生命周期](architecture.md)：状态、线程、工厂、广播和失效清理的运行语义。
 - [Review 清单](review-checklist.md)：建议逐项检查的实现和测试证据。
 
-源码入口：`Sources/Classes/Public/ZDMContainer.h`。测试入口：`Example/Tests/Tests/ZDMContainer*Tests.*` 和 `ZDMLegacyCompatibilityTests.m`。
+源码入口：`Sources/Classes/Public/ZDMContainer.h`。测试入口：`Example/Tests/Tests/ZDMContainer*Tests.*` 和 `ZDMAppCompatibilityTests.m`。

@@ -32,7 +32,7 @@
 		C28B548A2E42062100AFE1E5 /* ZDUnregisterServiceTest.m in Sources */ = {isa = PBXBuildFile; fileRef = C28B54842E42062100AFE1E5 /* ZDUnregisterServiceTest.m */; };
 		DA26B1852D24DCA800275688 /* Test.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA26B1842D24DCA800275688 /* Test.swift */; };
 		E71BCAA0CD1D2CF53610451B /* Pods_ZDMediator_Tests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D93062865AF6D43151EBB7C3 /* Pods_ZDMediator_Tests.framework */; };
-		4DFD2CB1E0BDC6B63C99B22B /* ZDMLegacyCompatibilityTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 729BC8978A70C52B701A3562 /* ZDMLegacyCompatibilityTests.m */; };
+		4DFD2CB1E0BDC6B63C99B22B /* ZDMAppCompatibilityTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 729BC8978A70C52B701A3562 /* ZDMAppCompatibilityTests.m */; };
 		BDE3E46E8B845AC4D62414EE /* ZDMContainerIsolationTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 9A66668C208938A3D6747BA9 /* ZDMContainerIsolationTests.m */; };
 		F6926705348734BADD6E19B0 /* ZDMContainerBroadcastTests.m in Sources */ = {isa = PBXBuildFile; fileRef = FB6D0743A105788469A976C8 /* ZDMContainerBroadcastTests.m */; };
 		E1F2A3B4C5D60718293A4B9D /* ZDMDefaultContainerTests.m in Sources */ = {isa = PBXBuildFile; fileRef = E1F2A3B4C5D60718293A4B9C /* ZDMDefaultContainerTests.m */; };
@@ -101,7 +101,7 @@
 		DA26B1832D24DCA700275688 /* ZDMediator_Tests-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "ZDMediator_Tests-Bridging-Header.h"; sourceTree = "<group>"; };
 		DA26B1842D24DCA800275688 /* Test.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Test.swift; sourceTree = "<group>"; };
 		E25D135A9E653646EC1F4E93 /* LICENSE */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = LICENSE; path = ../LICENSE; sourceTree = "<group>"; };
-		729BC8978A70C52B701A3562 /* ZDMLegacyCompatibilityTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZDMLegacyCompatibilityTests.m; sourceTree = "<group>"; };
+		729BC8978A70C52B701A3562 /* ZDMAppCompatibilityTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZDMAppCompatibilityTests.m; sourceTree = "<group>"; };
 		9A66668C208938A3D6747BA9 /* ZDMContainerIsolationTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZDMContainerIsolationTests.m; sourceTree = "<group>"; };
 		FB6D0743A105788469A976C8 /* ZDMContainerBroadcastTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZDMContainerBroadcastTests.m; sourceTree = "<group>"; };
 		E1F2A3B4C5D60718293A4B9C /* ZDMDefaultContainerTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ZDMDefaultContainerTests.m; sourceTree = "<group>"; };
@@ -262,7 +262,7 @@
 		C28B54852E42062100AFE1E5 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
-				729BC8978A70C52B701A3562 /* ZDMLegacyCompatibilityTests.m */,
+				729BC8978A70C52B701A3562 /* ZDMAppCompatibilityTests.m */,
 				9A66668C208938A3D6747BA9 /* ZDMContainerIsolationTests.m */,
 				FB6D0743A105788469A976C8 /* ZDMContainerBroadcastTests.m */,
 				E1F2A3B4C5D60718293A4B9C /* ZDMDefaultContainerTests.m */,
@@ -463,7 +463,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C224A76C2A6BAC84004295EB /* ZDCat.m in Sources */,
-				4DFD2CB1E0BDC6B63C99B22B /* ZDMLegacyCompatibilityTests.m in Sources */,
+				4DFD2CB1E0BDC6B63C99B22B /* ZDMAppCompatibilityTests.m in Sources */,
 				BDE3E46E8B845AC4D62414EE /* ZDMContainerIsolationTests.m in Sources */,
 				F6926705348734BADD6E19B0 /* ZDMContainerBroadcastTests.m in Sources */,
 				E1F2A3B4C5D60718293A4B9D /* ZDMDefaultContainerTests.m in Sources */,

@@ -82,7 +82,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 }
 
 @implementation ZDMDefaultContainer {
-    ZDMBroadcastProxy *_legacyProxy;
+    ZDMBroadcastProxy *_broadcastProxy;
     dispatch_once_t _registrationLoadToken;
     dispatch_once_t _proxyLoadToken;
     BOOL _proxyDidLoad;
@@ -90,7 +90,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 }
 
 // App 兼容策略只保留历史调用语义，索引和锁都属于默认容器自己。
-- (instancetype)initForLegacyApp {
+- (instancetype)initForApp {
     self = [super initWithContext:nil parent:nil];
     if (self) {
         _lock = [ZDMLock new];
@@ -100,7 +100,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
         _instanceDict = [NSMutableDictionary new];
         _registrationTokenDict = [NSMutableDictionary new];
         _serviceResponderDict = [NSMutableDictionary new];
-        _legacyProxy = [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:nil];
+        _broadcastProxy = [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:nil];
     }
     return self;
 }
@@ -1087,17 +1087,17 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     // 所以为了规避此类情况,`proxy`放在`ZDMediator`初始化时一起初始化.
     // 每个默认容器独立加载一次，提前置位防止 initialize 回调重入。
     if (_proxyDidLoad) {
-        return _legacyProxy;
+        return _broadcastProxy;
     }
     dispatch_once(&_proxyLoadToken, ^{
         _proxyDidLoad = YES;
-        [_legacyProxy replaceTargetSet:[self allRegisterClasses]];
+        [_broadcastProxy replaceTargetSet:[self allRegisterClasses]];
     });
-    return _legacyProxy;
+    return _broadcastProxy;
 }
 
 - (void)setProxy:(ZDMBroadcastProxy *)proxy {
-    _legacyProxy = proxy;
+    _broadcastProxy = proxy;
 }
 
 - (id)zdm_instanceForClass:(Class)cls {

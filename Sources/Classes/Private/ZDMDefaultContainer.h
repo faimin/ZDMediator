@@ -7,7 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 // 仅供旧外观使用的私有策略。它只复用 ZDMContainer 的类型，注册表、实例缓存和线程策略都由自己维护。
 @interface ZDMDefaultContainer : ZDMContainer
 
-- (instancetype)initForLegacyApp;
+- (instancetype)initForApp;
 
 @property (nonatomic, strong) ZDMBroadcastProxy *proxy;
 
