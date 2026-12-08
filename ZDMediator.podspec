@@ -26,10 +26,10 @@ Pod::Spec.new do |s|
   s.pod_target_xcconfig = {
      'DEFINES_MODULE' => 'YES'
   }
-  s.ios.deployment_target = '13.0'
+  s.ios.deployment_target = '15.0'
   s.osx.deployment_target = '10.15'
   # s.platforms = {
-  #   :ios => "13.0",
+  #   :ios => "15.0",
   #   :osx => "10.15",
   # }
 
