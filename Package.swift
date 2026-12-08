@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "ZDMediator",
     platforms: [
-        .iOS(.v12),
+        .iOS(.v15),
         .tvOS(.v12),
         .watchOS(.v5),
         .macOS(.v10_13),
