@@ -7,7 +7,6 @@
 //
 
 #import "ZDMDefaultContainer.h"
-#import "ZDMBroadcastProxy+Private.h"
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
 #import <mach-o/getsect.h>
@@ -17,6 +16,8 @@
 #import "ZDMContext.h"
 #import "ZDMInvocation.h"
 #import "ZDMProxy.h"
+#import "ZDMServiceBox.h"
+#import "ZDMServiceItem.h"
 #import "NSObject+ZDMOnDealloc.h"
 #import "ZDMEventResponder.h"
 #import "ZDMLock.h"
@@ -116,7 +117,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
 
 // App 兼容策略只保留历史调用语义，索引和锁都属于默认容器自己。
 - (instancetype)initForApp {
-    self = [super initWithContext:nil parent:nil];
+    self = [super init];
     if (self) {
         _lock = [ZDMLock new];
         _registerInfoDict = [NSMutableDictionary new];
@@ -262,12 +263,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     }
 }
 
-#pragma mark - ZDMContainer
-
-// 默认容器沿用旧 API 的语义（内部加锁，可在任意线程使用）。
-- (BOOL)zdm_checkThread {
-    return YES;
-}
+#pragma mark - Service Container
 
 - (void)registerService:(Protocol *)serviceProtocol
                priority:(NSInteger)priority
@@ -297,19 +293,9 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     return protocol ? [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:protocol] : nil;
 }
 
-/// App 默认容器与进程同寿命，不支持失效：Debug 下断言，Release 下只记录日志并忽略。
-- (void)invalidate {
-    [self invalidateWithCompletion:nil];
-}
+#pragma mark - Broadcast Providing
 
-- (void)invalidateWithCompletion:(dispatch_block_t)completion {
-    NSLog(@"ZDMDefaultContainer: App 默认容器不支持 invalidate");
-#if DEBUG
-    NSAssert(NO, @"ZDMDefaultContainer does not support invalidate");
-#endif
-}
-
-// 类型化代理只读取已经创建的实例；默认容器没有延迟清理，活动计数无需记录。
+// 默认容器在锁内取得快照，投递在锁外进行。进程级容器无需为广播维护活动计数。
 - (NSArray *)zdm_initializedTargets {
     [self.lock lock];
     NSArray *targets = ZDMOrderedTargets(self.registerInfoDict, self.instanceDict);

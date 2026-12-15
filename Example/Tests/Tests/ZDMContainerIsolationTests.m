@@ -53,7 +53,7 @@
     ZDMContainer *a = [[ZDMContainer alloc] initWithContext:aContext];
     ZDMContainer *b = [[ZDMContainer alloc] initWithContext:bContext];
     __block NSInteger creations = 0;
-    ZDMServiceFactory factory = ^id(ZDMContainer *owner, ZDMContext *context) {
+    ZDMServiceFactory factory = ^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
         creations++;
         ZDMScopedTestService *value = [ZDMScopedTestService new];
         value.marker = context.extraObj;
@@ -78,7 +78,7 @@
 - (void)testSameClassAcrossProtocolsSharesWithinContainer {
     ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
     __block NSInteger count = 0;
-    ZDMServiceFactory factory = ^id(ZDMContainer *owner, ZDMContext *context) {
+    ZDMServiceFactory factory = ^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
         count++;
         return [ZDMScopedTestService new];
     };
@@ -118,7 +118,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            return [owner service:@protocol(ZDMScopedProbe) priority:0];
                        }
              broadcastPriority:0];

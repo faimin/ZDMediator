@@ -16,7 +16,7 @@ ZDMContainer *container = [[ZDMContainer alloc] initWithContext:context];
 [container registerService:@protocol(RoomService)
                    priority:0
              implementClass:RoomService.class
-                    factory:^id(ZDMContainer *owner, ZDMContext *ownerContext) {
+                    factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ownerContext) {
     return [[RoomService alloc] initWithContext:ownerContext];
 }
           broadcastPriority:100];

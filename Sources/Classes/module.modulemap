@@ -1,0 +1,7 @@
+module ZDMediator {
+    umbrella "Public"
+    header "Tools/NSObject+ZDMOnDealloc.h"
+    header "Tools/ZDMConst.h"
+    header "Tools/ZDMInvocation.h"
+    export *
+}

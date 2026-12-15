@@ -85,7 +85,7 @@
         [container registerService:@protocol(ZDMScopedProbe)
                           priority:i + 1
                     implementClass:classes[i]
-                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                                creations++;
                                ZDMScopedTestService *object = [classes[i] new];
                                object.onEvent = ^{

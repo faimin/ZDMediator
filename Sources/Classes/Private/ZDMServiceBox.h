@@ -6,7 +6,7 @@
 //
 
 #import <Foundation/Foundation.h>
-#import "ZDMContainer.h"
+#import "ZDMServiceContainer.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -20,7 +20,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL isAllClsMethod;
 @property (nonatomic, assign) NSInteger priority;
 
-/// 独立容器的创建与广播元数据，与协议查找 priority 分开。
+/// 服务创建与广播元数据，与协议查找 priority 分开。
 @property (nonatomic, copy, nullable) ZDMServiceFactory factory;
 @property (nonatomic, assign) NSInteger broadcastPriority;
 @property (nonatomic, assign) NSUInteger registrationOrder;

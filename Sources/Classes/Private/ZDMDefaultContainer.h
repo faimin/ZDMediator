@@ -1,14 +1,16 @@
-#import "ZDMContainer+Private.h"
+#import "ZDMServiceContainer.h"
 #import "ZDMediatorDefine.h"
-#import "ZDMBroadcastProxy.h"
+#import "ZDMBroadcastProxy+Private.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-// 仅供旧外观使用的私有策略。它只复用 ZDMContainer 的类型，注册表、实例缓存和线程策略都由自己维护。
-@interface ZDMDefaultContainer : ZDMContainer
+// App 进程级容器，由旧外观持有并独立管理注册表、实例缓存和线程策略。
+@interface ZDMDefaultContainer : NSObject <ZDMServiceContainer, ZDMBroadcastProviding>
 
 - (instancetype)initForApp;
+- (instancetype)init NS_UNAVAILABLE;
 
+@property (nonatomic, strong, nullable) ZDMContext *context;
 @property (nonatomic, strong) ZDMBroadcastProxy *proxy;
 
 #pragma mark - Set

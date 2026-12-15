@@ -43,7 +43,7 @@ final class ZDMContainerSwiftImportTests: XCTestCase {
         XCTAssertNil(container.service(ZDMScopedSwiftProbe.self, priority: 0))
     }
 
-    /// 父容器初始化器和 App 默认容器入口都能从 Swift 使用。
+    /// 父级查询协议可以接收普通容器。
     func testSwiftParentFallbackImport() {
         let parent = ZDMContainer(context: nil)
         parent.register(
@@ -61,6 +61,31 @@ final class ZDMContainerSwiftImportTests: XCTestCase {
         XCTAssertEqual(service?.marker(), "parent")
         child.invalidate()
         parent.invalidate()
-        XCTAssertNotNil(ZDMOneForAll<AnyObject>.defaultContainer())
+    }
+
+    func testSwiftDefaultContainerAsParentAndFactoryOwner() {
+        let app: any ZDMServiceContainer = ZDMOneForAll<AnyObject>.defaultContainer()
+        let priority = 990201
+        defer {
+            _ = app.removeService(ZDMScopedSwiftProbe.self, priority: priority)
+        }
+
+        app.register(
+            ZDMScopedSwiftProbe.self,
+            priority: priority,
+            implementation: ZDMScopedSwiftObject.self,
+            factory: { (owner: any ZDMServiceContainer, _) in
+                XCTAssertTrue(owner === ZDMOneForAll<AnyObject>.defaultContainer())
+                return ZDMScopedSwiftObject(value: "app")
+            },
+            broadcastPriority: 0
+        )
+        let child = ZDMContainer(context: nil, parent: app)
+        XCTAssertTrue(child.parent === app)
+        let service = child.service(ZDMScopedSwiftProbe.self, priority: priority) as? ZDMScopedSwiftProbe
+        XCTAssertEqual(service?.marker(), "app")
+        child.invalidate()
+        let appService = app.service(ZDMScopedSwiftProbe.self, priority: priority) as? ZDMScopedSwiftProbe
+        XCTAssertEqual(appService?.marker(), "app")
     }
 }

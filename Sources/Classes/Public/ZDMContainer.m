@@ -33,7 +33,7 @@
     return [self initWithContext:context parent:nil];
 }
 
-- (instancetype)initWithContext:(ZDMContext *)context parent:(ZDMContainer *)parent {
+- (instancetype)initWithContext:(ZDMContext *)context parent:(id<ZDMServiceResolving>)parent {
     if (self = [super init]) {
         _parent = parent;
         _context = context;
@@ -258,7 +258,7 @@
 
 /// 父容器只读取服务，不会因为子容器的访问而改变自己的生命周期状态。
 - (id)zdm_parentServiceWithName:(NSString *)serviceName priority:(NSInteger)priority onlyFromCache:(BOOL)onlyFromCache {
-    ZDMContainer *parent = _parent;
+    id<ZDMServiceResolving> parent = _parent;
     if (!parent) {
         return nil;
     }

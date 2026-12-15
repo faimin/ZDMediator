@@ -378,7 +378,7 @@ ZDMediator is available under the MIT license. See the LICENSE file for more inf
 // 独立容器只管理本会话注册，不加载 App 的 Mach-O 服务。
 ZDMContainer *room = [[ZDMContainer alloc] initWithContext:context];
 [room registerService:@protocol(RoomData) priority:0 implementClass:RoomDataService.class
-              factory:^id(ZDMContainer *owner, ZDMContext *context) {
+              factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
     return [[RoomDataService alloc] initWithContext:context];
 } broadcastPriority:1100];
 id<RoomData> data = [room service:@protocol(RoomData) priority:0];
@@ -390,7 +390,7 @@ id<RoomEvent> events = [room broadcastProxyForProtocol:@protocol(RoomEvent)];
 }];
 ```
 
-房间服务需要 App 级服务时，创建容器时传入父容器：本地没有注册的服务会回退到父容器解析，广播和失效仍只作用于本容器。
+房间服务需要 App 级服务时，可以把 App 默认容器作为父级解析器。本地没有注册的服务会回退到父级，广播和失效仍只作用于本容器。父级只需实现 `ZDMServiceResolving`。
 
 ```objc
 ZDMContainer *room = [[ZDMContainer alloc] initWithContext:context parent:ZDMOneForAll.defaultContainer];
@@ -402,5 +402,7 @@ id<AppConfig> config = [room service:@protocol(AppConfig) priority:0]; // 房间
 类型化广播允许跨协议投递，但目标的参数和返回类型必须与广播协议匹配。同名但签名不匹配的方法会被跳过。工厂并发创建、弱引用替换和代理失效的实现说明见[架构与生命周期](docs/container/architecture.md)。
 
 Swift 接口为 `register(_:priority:implementation:factory:broadcastPriority:)`、`service(_:priority:)` 和 `invalidate(completion:)`。容器内相同类的多个协议共享实例，不同容器的实例独立。
+
+`defaultContainer` 和工厂的 `owner` 参数使用 `ZDMServiceContainer`。已有显式类型的 Objective-C 调用可改用 `id<ZDMServiceContainer>`，Swift 可使用 `any ZDMServiceContainer`。房间工厂需要发起失效时，弱引用对应的 `ZDMContainer`，避免容器与工厂循环持有。
 
 此目录来源与本地修改状态见 UPSTREAM.md；不代表上游已发布新版本。

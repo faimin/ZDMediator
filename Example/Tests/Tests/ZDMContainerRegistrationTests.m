@@ -83,7 +83,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            return old;
                        }
              broadcastPriority:0];
@@ -105,7 +105,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            ZDMScopedTestService *value = [ZDMScopedTestService new];
                            value.marker = @"first";
                            return value;
@@ -124,7 +124,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedSecondService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            ZDMScopedTestService *value = [ZDMScopedSecondService new];
                            value.marker = @"second";
                            return value;
@@ -169,7 +169,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMCreatedByClassService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *ctx) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
                            ZDMScopedTestService *value = [ZDMScopedTestService new];
                            value.marker = @"factory";
                            return value;
@@ -198,7 +198,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *ctx) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
                            ZDMScopedTestService *value = [ZDMScopedTestService new];
                            value.onSetup = ^{
                                setups++;
@@ -221,7 +221,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:1
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *ctx) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
                            ZDMScopedTestService *value = [ZDMScopedTestService new];
                            value.marker = @"p1";
                            return value;
@@ -230,7 +230,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:3
                 implementClass:ZDMScopedSecondService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *ctx) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
                            ZDMScopedTestService *value = [ZDMScopedSecondService new];
                            value.marker = @"p3";
                            return value;
@@ -252,7 +252,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *ctx) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
                            ZDMScopedTestService *value = [ZDMScopedTestService new];
                            value.onDispose = ^{
                                disposed++;
@@ -272,7 +272,7 @@
 - (void)testRemovingOneProtocolKeepsSharedInstanceUntilLastIsRemoved {
     ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
     __block NSInteger disposed = 0;
-    ZDMServiceFactory factory = ^id(ZDMContainer *owner, ZDMContext *ctx) {
+    ZDMServiceFactory factory = ^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
         ZDMScopedTestService *value = [ZDMScopedTestService new];
         value.onDispose = ^{
             disposed++;
@@ -367,7 +367,7 @@
         [container registerService:@protocol(ZDMScopedProbe)
                           priority:priority++
                     implementClass:spec[1]
-                           factory:^id(ZDMContainer *owner, ZDMContext *ctx) {
+                           factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
                                ZDMScopedTestService *value = [spec[1] new];
                                value.onDispose = ^{
                                    [order addObject:spec[0]];
@@ -395,14 +395,14 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *ctx) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
                            return thrower;
                        }
              broadcastPriority:100];
     [container registerService:@protocol(ZDMScopedAlias)
                       priority:0
                 implementClass:ZDMScopedSecondService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *ctx) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
                            return other;
                        }
              broadcastPriority:0];
@@ -430,7 +430,7 @@
         [container registerService:@protocol(ZDMScopedProbe)
                           priority:i + 1
                     implementClass:classes[i]
-                           factory:^id(ZDMContainer *owner, ZDMContext *ctx) {
+                           factory:^id(id<ZDMServiceContainer> owner, ZDMContext *ctx) {
                                ZDMScopedTestService *value = [classes[i] new];
                                value.onEvent = ^{
                                    [events addObject:@(i)];

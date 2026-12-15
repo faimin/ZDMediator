@@ -26,19 +26,19 @@
 
 ## 父容器回退
 
-房间服务经常需要 App 级服务。`initWithContext:parent:` 创建的子容器在 `service:priority:` / `serviceWithName:priority:onlyFromCache:` 本地找不到注册时，回退到父容器解析，房间代码不必再直接访问 `ZDMOneForAll`。`ZDMOneForAll.defaultContainer` 可直接作为 App 级父容器。
+房间服务经常需要 App 级服务。`initWithContext:parent:` 接受 `ZDMServiceResolving`，子容器在本地找不到注册时调用父级的查询接口。`ZDMOneForAll.defaultContainer`、普通容器和自定义解析器都可作为父级。
 
 - 本地优先：子容器注册了同协议服务就不会再看父容器；`removeService:` 之后恢复回退。
 - 按“协议 + priority”匹配；priority 为 0 时沿用“取最高已注册 priority”的规则，在父容器内同样生效。
 - 回退得到的实例由父容器的工厂创建、缓存和清理，工厂收到的是父容器。子容器失效不会清理它们。
 - 只影响服务解析：广播、`removeService:`、失效和 `onlyFromCache:` 之外的状态都只作用于本容器，广播不会穿透到父容器，因此不破坏房间隔离。
-- 可多级串联（房间 → 子模块），子容器强持有父容器，父容器不持有子容器，也不能在创建后更换，所以不会成环。
-- 父容器失效后回退返回 `nil`。
-- 子容器和父容器都只在主线程使用，回退不涉及额外的线程协调。
+- 普通容器可多级串联（房间 → 子模块），子容器强持有创建时指定的父级。自定义解析器应避免反向持有或回调子容器形成循环。
+- 父级是已失效的普通容器时，回退返回 `nil`。
+- 子容器在主线程调用父级解析器，父级负责自己的线程策略。
 
 ## 兼容策略
 
-`ZDMOneForAll` 保留原有单例、类方法和宏。它使用私有 `ZDMDefaultContainer` 作为 App 默认容器，保留旧的自动注册、事件分发和历史初始化行为。`ZDMDefaultContainer` 虽然是 `ZDMContainer` 的子类（以便作为 `parent`），但不复用它的注册表、实例缓存和线程策略，继承来的公开接口也全部显式重写：`invalidate` 被忽略，`removeService:priority:` 走旧的移除语义，类型化广播读取默认容器自己的实例缓存。新建的普通 `ZDMContainer` 不会自动扫描或导入 App Mach-O 注册描述，必须由房间显式注册所需服务。
+`ZDMOneForAll` 保留原有单例、类方法和宏，由私有 `ZDMDefaultContainer` 实现自动注册、事件分发和历史初始化行为。两个容器各自管理存储与线程策略，通过 `ZDMServiceContainer` 提供共享的服务接口。房间在独立容器中显式注册所需服务，App Mach-O 注册由默认容器加载，主动失效由独立容器负责。
 
 `ZDMBroadcastProxy` 分为两种使用方式：旧代理继续支持 `replaceTargetSet:` 等兼容行为；绑定容器的类型化代理只解析所属容器已初始化的实例，外部不能注入另一容器的目标集合。这样保留旧 API 的可用性，同时阻断房间之间的广播串线。
 

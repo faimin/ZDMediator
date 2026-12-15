@@ -120,7 +120,7 @@
     [scope registerService:@protocol(ZDMAppProbe)
                   priority:42
             implementClass:ZDMAppObject.class
-                   factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                   factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                        ZDMAppObject *value = [ZDMAppObject new];
                        value.value = @"scope";
                        return value;

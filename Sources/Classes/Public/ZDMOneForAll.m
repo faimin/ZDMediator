@@ -20,7 +20,7 @@
     return instance;
 }
 
-+ (ZDMContainer *)defaultContainer {
++ (id<ZDMServiceContainer>)defaultContainer {
     return ((ZDMOneForAll *)[self shareInstance]).defaultContainer;
 }
 

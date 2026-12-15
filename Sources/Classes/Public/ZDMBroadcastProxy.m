@@ -8,8 +8,6 @@
 #import "ZDMBroadcastProxy.h"
 #import <objc/runtime.h>
 #import "ZDMOneForAll+Private.h"
-#import "ZDMServiceBox.h"
-#import "ZDMContainer+Private.h"
 #import "ZDMBroadcastProxy+Private.h"
 
 // 递归读取可选/必选的实例方法和类方法，空容器也能保持完整参数与返回类型。
@@ -64,7 +62,7 @@ static id zdm_typedReceiver(id object, SEL selector, NSMethodSignature *signatur
 @interface ZDMBroadcastProxy ()
 
 @property (atomic, strong) id<NSFastEnumeration> targetSet;
-@property (nonatomic, weak) ZDMContainer *container;
+@property (nonatomic, weak) id<ZDMBroadcastProviding> container;
 @property (nonatomic, strong) Protocol *interfaceProtocol;
 @property (nonatomic, assign) BOOL containerTargets;
 
@@ -72,7 +70,7 @@ static id zdm_typedReceiver(id object, SEL selector, NSMethodSignature *signatur
 
 @implementation ZDMBroadcastProxy
 
-- (instancetype)initWithContainer:(ZDMContainer *)container protocol:(Protocol *)protocol {
+- (instancetype)initWithContainer:(id<ZDMBroadcastProviding>)container protocol:(Protocol *)protocol {
     // NSProxy 的初始化仅配置本实例；不强持有容器或长期保存模块快照。
     _container = container;
     _interfaceProtocol = protocol;
@@ -166,7 +164,7 @@ static id zdm_typedReceiver(id object, SEL selector, NSMethodSignature *signatur
 }
 
 - (void)forwardInvocation:(NSInvocation *)invocation {
-    ZDMContainer *container = self.container;
+    id<ZDMBroadcastProviding> container = self.container;
     // 先把返回区按真实长度清零，确保无人响应时也有确定结果。
     if (invocation.methodSignature.methodReturnLength) {
         void *buffer = calloc(1, invocation.methodSignature.methodReturnLength);
@@ -217,7 +215,7 @@ static id zdm_typedReceiver(id object, SEL selector, NSMethodSignature *signatur
 /// execute instance method for a class, create a instance if it is not exist
 - (void)_executeInstanceMethodWithCls:(Class)cls invocation:(NSInvocation *)invocation {
     // 已绑定代理只解析所属容器；旧独立代理的类目标保留默认容器兼容路径。
-    ZDMContainer *owner = self.container ?: ZDMOneForAll.shareInstance.defaultContainer;
+    id<ZDMBroadcastProviding> owner = self.container ?: ZDMOneForAll.shareInstance.defaultContainer;
     id object = [owner zdm_instanceForClass:cls];
     if ([object respondsToSelector:invocation.selector]) {
         [invocation invokeWithTarget:object];

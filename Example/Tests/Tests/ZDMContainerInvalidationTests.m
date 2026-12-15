@@ -109,12 +109,14 @@
 
 - (void)testFactoryInvalidatesBeforeReturning {
     ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    // 工厂由容器持有，操作房间生命周期时用弱引用避免循环持有。
+    __weak ZDMContainer *weakContainer = container;
     NSMutableArray *events = [NSMutableArray new];
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
-                           [owner invalidateWithCompletion:^{
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
+                           [weakContainer invalidateWithCompletion:^{
                                [events addObject:@"completion"];
                            }];
                            [events addObject:@"factory-return"];
@@ -241,7 +243,7 @@
         [container registerService:@protocol(ZDMScopedProbe)
                           priority:0
                     implementClass:ZDMScopedSecondService.class
-                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                                (void)capture;
                                return [ZDMScopedSecondService new];
                            }
@@ -317,7 +319,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            ZDMScopedTestService *object = [ZDMScopedTestService new];
                            object.marker = @"live";
                            object.onSetup = ^{
@@ -344,7 +346,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            ZDMScopedTestService *object = [ZDMScopedTestService new];
                            __weak ZDMScopedTestService *weakObject = object;
                            object.onSetup = ^{
@@ -446,7 +448,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            // 同类的另一个协议在创建期间接管了共享缓存。
                            [owner manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:manual weakStore:NO];
                            ZDMScopedTestService *created = [ZDMScopedTestService new];
@@ -502,7 +504,7 @@
     [container registerService:@protocol(ZDMScopedProbe)
                       priority:0
                 implementClass:ZDMScopedTestService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            // 移除的清理要等工厂退出活动后才执行，并使容器失效。
                            [owner removeService:@protocol(ZDMScopedOther) priority:0];
                            ZDMScopedTestService *created = [ZDMScopedTestService new];

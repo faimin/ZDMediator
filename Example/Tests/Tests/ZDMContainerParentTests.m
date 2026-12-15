@@ -1,5 +1,33 @@
 #import "ZDMContainerTestSupport.h"
 
+@interface ZDMTestParentResolver : NSObject <ZDMServiceResolving>
+
+@property (nonatomic, strong) ZDMScopedTestService *object;
+@property (nonatomic, assign) NSUInteger lookups;
+@property (nonatomic, assign) BOOL cached;
+
+@end
+
+@implementation ZDMTestParentResolver
+
+- (id)service:(Protocol *)protocol priority:(NSInteger)priority {
+    return [self serviceWithName:NSStringFromProtocol(protocol) priority:priority onlyFromCache:NO];
+}
+
+- (id)serviceWithName:(NSString *)serviceName priority:(NSInteger)priority onlyFromCache:(BOOL)onlyFromCache {
+    self.lookups++;
+    if (priority != 42 || ![serviceName isEqualToString:NSStringFromProtocol(@protocol(ZDMScopedProbe))]) {
+        return nil;
+    }
+    if (onlyFromCache && !self.cached) {
+        return nil;
+    }
+    self.cached = YES;
+    return self.object;
+}
+
+@end
+
 // 父容器回退只影响服务解析：本地优先，广播、移除和失效都不穿透到父容器。
 @interface ZDMContainerParentTests : XCTestCase
 
@@ -7,13 +35,32 @@
 
 @implementation ZDMContainerParentTests
 
+- (void)testParentCanImplementOnlyServiceResolution {
+    ZDMTestParentResolver *resolver = [ZDMTestParentResolver new];
+    resolver.object = [ZDMScopedTestService new];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:resolver];
+    NSString *serviceName = NSStringFromProtocol(@protocol(ZDMScopedProbe));
+
+    XCTAssertEqual(child.parent, resolver);
+    XCTAssertNil([child serviceWithName:serviceName priority:42 onlyFromCache:YES]);
+    XCTAssertNil([child service:@protocol(ZDMScopedProbe) priority:43]);
+    XCTAssertEqual([child service:@protocol(ZDMScopedProbe) priority:42], resolver.object);
+    XCTAssertEqual([child serviceWithName:serviceName priority:42 onlyFromCache:YES], resolver.object);
+    XCTAssertEqual(resolver.lookups, 4);
+
+    [child invalidate];
+    XCTAssertNil([child service:@protocol(ZDMScopedProbe) priority:42]);
+    XCTAssertEqual(resolver.lookups, 4);
+    XCTAssertEqual([resolver service:@protocol(ZDMScopedProbe) priority:42], resolver.object);
+}
+
 - (void)testChildFallsBackToParentWhenNotRegisteredLocally {
     ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
     __block NSInteger creations = 0;
     [parent registerService:@protocol(ZDMScopedProbe)
                    priority:0
              implementClass:ZDMScopedTestService.class
-                    factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                    factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                         creations++;
                         ZDMScopedTestService *value = [ZDMScopedTestService new];
                         value.marker = @"parent";
@@ -45,7 +92,7 @@
     [parent registerService:@protocol(ZDMScopedProbe)
                    priority:0
              implementClass:ZDMScopedTestService.class
-                    factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                    factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                         ZDMScopedTestService *value = [ZDMScopedTestService new];
                         value.marker = @"parent";
                         return value;
@@ -54,7 +101,7 @@
     [child registerService:@protocol(ZDMScopedProbe)
                   priority:0
             implementClass:ZDMScopedSecondService.class
-                   factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                   factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                        ZDMScopedTestService *value = [ZDMScopedSecondService new];
                        value.marker = @"child";
                        return value;
@@ -75,7 +122,7 @@
     [parent registerService:@protocol(ZDMScopedProbe)
                    priority:5
              implementClass:ZDMScopedTestService.class
-                    factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                    factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                         ZDMScopedTestService *value = [ZDMScopedTestService new];
                         value.marker = @"parent-5";
                         return value;
@@ -98,7 +145,7 @@
     [parent registerService:@protocol(ZDMScopedProbe)
                    priority:0
              implementClass:ZDMScopedTestService.class
-                    factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                    factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                         ZDMScopedTestService *value = [ZDMScopedTestService new];
                         value.onEvent = ^{
                             parentReceives++;
@@ -112,7 +159,7 @@
     [child registerService:@protocol(ZDMScopedAlias)
                   priority:0
             implementClass:ZDMScopedSecondService.class
-                   factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                   factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                        ZDMScopedTestService *value = [ZDMScopedSecondService new];
                        value.onEvent = ^{
                            childReceives++;
@@ -229,7 +276,7 @@
     [parent registerService:@protocol(ZDMScopedOther)
                    priority:0
              implementClass:ZDMScopedSecondService.class
-                    factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                    factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                         ZDMScopedTestService *value = [ZDMScopedSecondService new];
                         // 父容器的服务始终拿到父容器自己的 Context。
                         value.marker = context.extraObj;
@@ -239,7 +286,7 @@
     [child registerService:@protocol(ZDMScopedProbe)
                   priority:0
             implementClass:ZDMScopedTestService.class
-                   factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                   factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                        id<ZDMScopedProbe> dependency = [owner service:@protocol(ZDMScopedOther) priority:0];
                        ZDMScopedTestService *value = [ZDMScopedTestService new];
                        value.marker = [NSString stringWithFormat:@"%@+%@", context.extraObj, dependency.marker];
@@ -289,7 +336,7 @@
     XCTAssertNotNil(weakParent);
     XCTAssertNotNil([child service:@protocol(ZDMScopedProbe) priority:0]);
     [child invalidate];
-    [child.parent invalidate];
+    [weakParent invalidate];
 }
 
 - (void)testContainerWithoutParentOnlyResolvesLocally {

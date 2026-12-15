@@ -386,12 +386,14 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
     context.extraObj = @"ctx";
     ZDMOneForAll.shareInstance.context = context;
     __block NSInteger factoryCalls = 0;
-    // 公开的 ZDMContainer 接口注册的工厂，默认容器也要使用。
+    // 通过公共协议注册的工厂应收到 App 默认容器及其 Context。
     [ZDMOneForAll.defaultContainer registerService:@protocol(ZDMDCProbe)
                                           priority:7001
                                     implementClass:ZDMDCService.class
-                                           factory:^id(ZDMContainer *owner, ZDMContext *factoryContext) {
+                                           factory:^id(id<ZDMServiceContainer> owner, ZDMContext *factoryContext) {
                                                factoryCalls++;
+                                               XCTAssertEqual(owner, ZDMOneForAll.defaultContainer);
+                                               XCTAssertEqual(factoryContext, context);
                                                ZDMDCService *service = [ZDMDCService new];
                                                service.tag = factoryContext.extraObj;
                                                return service;
@@ -408,7 +410,7 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
     [ZDMOneForAll.defaultContainer registerService:@protocol(ZDMDCProbe)
                                           priority:7001
                                     implementClass:ZDMDCService.class
-                                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                                           factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                                                factoryCalls++;
                                                // 工厂创建期间再次获取自己：循环依赖得到 nil，而不是无限递归。
                                                nestedResult = [owner service:@protocol(ZDMDCProbe) priority:7001];
@@ -421,11 +423,11 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
 }
 
 - (void)testFactoryCachesSubclassUnderRegisteredClass {
-    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+    id<ZDMServiceContainer> container = ZDMOneForAll.defaultContainer;
     [container registerService:@protocol(ZDMDCProbe)
                       priority:7001
                 implementClass:ZDMDCService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            return [ZDMDCConcreteService new];
                        }
              broadcastPriority:0];
@@ -448,7 +450,7 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
     [ZDMOneForAll.defaultContainer registerService:@protocol(ZDMDCProbe)
                                           priority:7001
                                     implementClass:ZDMDCService.class
-                                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                                           factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                                                [owner manualRegisterService:@protocol(ZDMDCOther) priority:7001 implementer:manual weakStore:NO];
                                                return [ZDMDCService new];
                                            }
@@ -459,11 +461,11 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
 }
 
 - (void)testFactoryCannotPublishAfterRemoval {
-    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+    id<ZDMServiceContainer> container = ZDMOneForAll.defaultContainer;
     [container registerService:@protocol(ZDMDCProbe)
                       priority:7001
                 implementClass:ZDMDCService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            [owner removeService:@protocol(ZDMDCProbe) priority:7001];
                            return [ZDMDCService new];
                        }
@@ -480,11 +482,11 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
     finished.expectedFulfillmentCount = 2;
     dispatch_semaphore_t finish = dispatch_semaphore_create(0);
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0);
-    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+    id<ZDMServiceContainer> container = ZDMOneForAll.defaultContainer;
     [container registerService:@protocol(ZDMDCProbe)
                       priority:7001
                 implementClass:ZDMDCService.class
-                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                       factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                            [entered fulfill];
                            dispatch_semaphore_wait(finish, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
                            return [ZDMDCService new];
@@ -518,7 +520,7 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
     [ZDMOneForAll.defaultContainer registerService:@protocol(ZDMDCProbe)
                                           priority:7001
                                     implementClass:ZDMDCService.class
-                                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                                           factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                                                if (++calls == 1) {
                                                    @throw [NSException exceptionWithName:@"factory" reason:nil userInfo:nil];
                                                }
@@ -536,13 +538,13 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
     __block NSInteger entered = 0;
     XCTestExpectation *finished = [self expectationWithDescription:@"circular requests finished"];
     finished.expectedFulfillmentCount = 2;
-    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+    id<ZDMServiceContainer> container = ZDMOneForAll.defaultContainer;
     for (NSInteger priority = 7001; priority <= 7002; priority++) {
         Class cls = priority == 7001 ? ZDMDCService.class : ZDMDCSecondService.class;
         [container registerService:@protocol(ZDMDCProbe)
                           priority:priority
                     implementClass:cls
-                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           factory:^id(id<ZDMServiceContainer> owner, ZDMContext *context) {
                                // 两个工厂都已登记，才允许相互获取服务，避免退化成同线程递归。
                                [start lock];
                                entered++;
@@ -570,8 +572,17 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
     XCTAssertEqual(ZDMDCCreations, 1);
 }
 
-- (void)testInheritedContainerApisUseDefaultContainerSemantics {
-    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+- (void)testDefaultContainerDoesNotExposeScopedLifecycle {
+    id container = ZDMOneForAll.defaultContainer;
+    XCTAssertTrue([container conformsToProtocol:@protocol(ZDMServiceContainer)]);
+    XCTAssertFalse([container isKindOfClass:ZDMContainer.class]);
+    XCTAssertFalse([container respondsToSelector:@selector(invalidate)]);
+    XCTAssertFalse([container respondsToSelector:@selector(invalidateWithCompletion:)]);
+    XCTAssertFalse([container respondsToSelector:@selector(isInvalidated)]);
+}
+
+- (void)testSharedContainerApisUseDefaultContainerSemantics {
+    id<ZDMServiceContainer> container = ZDMOneForAll.defaultContainer;
     [container registerService:@protocol(ZDMDCProbe) priority:7001 implementClass:ZDMDCService.class factory:nil broadcastPriority:1];
     [container registerService:@protocol(ZDMDCProbe) priority:7002 implementClass:ZDMDCSecondService.class factory:nil broadcastPriority:9];
     XCTAssertNotNil([self probeAt:7001]);
@@ -579,15 +590,8 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
     // 类型化广播只投递已创建的实例，并且按广播优先级从高到低；最后返回的是优先级最低者。
     id<ZDMDCProbe> proxy = [container broadcastProxyForProtocol:@protocol(ZDMDCProbe)];
     XCTAssertEqualObjects([proxy marker], @"service:default");
-    // 失效只用于独立容器：默认容器忽略请求，旧 API 继续可用。
-#if DEBUG
-    XCTAssertThrows([container invalidate]);
-#else
-    [container invalidate];
-#endif
-    XCTAssertFalse(container.isInvalidated);
     XCTAssertNotNil([self probeAt:7001]);
-    // 继承的移除接口走默认容器自己的移除语义。
+    // 通过公共协议移除服务后，旧外观应立即看到同一注册表的结果。
     XCTAssertTrue([container removeService:@protocol(ZDMDCProbe) priority:7001]);
     XCTAssertNil([self probeAt:7001]);
     XCTAssertNotNil([self probeAt:7002]);
