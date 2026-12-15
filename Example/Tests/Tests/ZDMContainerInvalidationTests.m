@@ -31,6 +31,25 @@
 
 @implementation ZDMContainerInvalidationTests
 
+- (void)testServiceProxyStopsForwardingBeforeDisposeEvenWithExternalOwner {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *service = [ZDMScopedTestService new];
+    service.marker = @"live";
+    id<ZDMScopedProbe> proxy;
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:service weakStore:NO];
+    proxy = [container service:@protocol(ZDMScopedProbe) priority:0];
+    XCTAssertEqualObjects(proxy.marker, @"live");
+    service.onDispose = ^{
+        XCTAssertNil(proxy.marker);
+    };
+    [container invalidate];
+    XCTAssertNil(((ZDMProxy *)proxy).target);
+    XCTAssertFalse([proxy respondsToSelector:@selector(receive)]);
+    XCTAssertNil(proxy.marker);
+    XCTAssertTrue(NSEqualRanges([proxy emptyRange], NSMakeRange(0, 0)));
+    XCTAssertEqualObjects(service.marker, @"live");
+}
+
 - (void)testInvalidationDuringBroadcastStopsRemainingTargets {
     ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
     NSMutableArray *events = [NSMutableArray new];
@@ -418,7 +437,7 @@
 
 - (void)testFactoryPublicationCannotOverwriteSameClassManualTakeover {
     ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
-    __block NSInteger manualDisposals = 0, createdDisposals = 0;
+    __block NSInteger manualDisposals = 0, createdDisposals = 0, setups = 0;
     ZDMScopedTestService *manual = [ZDMScopedTestService new];
     manual.marker = @"manual";
     manual.onDispose = ^{
@@ -432,6 +451,9 @@
                            [owner manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:manual weakStore:NO];
                            ZDMScopedTestService *created = [ZDMScopedTestService new];
                            created.marker = @"created";
+                           created.onSetup = ^{
+                               setups++;
+                           };
                            created.onDispose = ^{
                                createdDisposals++;
                            };
@@ -440,6 +462,7 @@
              broadcastPriority:0];
     XCTAssertNil([container service:@protocol(ZDMScopedProbe) priority:0]);
     XCTAssertEqual(createdDisposals, 1);
+    XCTAssertEqual(setups, 0);
     XCTAssertEqual(manualDisposals, 0);
     XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedAlias) priority:0] marker], @"manual");
     XCTAssertEqualObjects([(id<ZDMScopedProbe>)[container service:@protocol(ZDMScopedProbe) priority:0] marker], @"manual");

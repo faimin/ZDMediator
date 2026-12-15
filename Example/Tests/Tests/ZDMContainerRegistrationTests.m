@@ -72,6 +72,34 @@
 
 #pragma mark - Duplicate registration
 
+#if !DEBUG
+- (void)testReplacingFactoryForSameClassEvictsOnlyUnsharedCache {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    __block NSInteger disposals = 0;
+    ZDMScopedTestService *old = [ZDMScopedTestService new];
+    old.onDispose = ^{
+        disposals++;
+    };
+    [container registerService:@protocol(ZDMScopedProbe)
+                      priority:0
+                implementClass:ZDMScopedTestService.class
+                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           return old;
+                       }
+             broadcastPriority:0];
+    XCTAssertEqual(((ZDMProxy *)[container service:@protocol(ZDMScopedProbe) priority:0]).target, old);
+    [container registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0];
+    XCTAssertEqual(disposals, 1);
+    ZDMProxy *replacement = [container service:@protocol(ZDMScopedProbe) priority:0];
+    XCTAssertNotNil(replacement.target);
+    XCTAssertNotEqual(replacement.target, old);
+    [container registerService:@protocol(ZDMScopedAlias) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0];
+    [container registerService:@protocol(ZDMScopedProbe) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0];
+    XCTAssertEqual(((ZDMProxy *)[container service:@protocol(ZDMScopedProbe) priority:0]).target, replacement.target);
+    [container invalidate];
+}
+#endif
+
 - (void)testRegisteringSameProtocolAndPriorityTwiceAssertsInDebug {
     ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
     [container registerService:@protocol(ZDMScopedProbe)

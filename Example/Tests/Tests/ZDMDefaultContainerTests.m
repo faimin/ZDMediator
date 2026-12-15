@@ -64,7 +64,9 @@ static NSInteger ZDMDCCreations;
 
 - (instancetype)init {
     if (self = [super init]) {
-        ZDMDCCreations++;
+        @synchronized (ZDMDCService.class) {
+            ZDMDCCreations++;
+        }
         _tag = @"default";
     }
     return self;
@@ -77,6 +79,14 @@ static NSInteger ZDMDCCreations;
 - (NSString *)otherMarker {
     return @"other";
 }
+
+@end
+
+@interface ZDMDCConcreteService : ZDMDCService
+
+@end
+
+@implementation ZDMDCConcreteService
 
 @end
 
@@ -278,12 +288,6 @@ __attribute__((used, section(SEG_DATA "," ZDMediatorOFASectionName))) static str
     .priority = 0,
 };
 
-/// 断言抛出时 `_storeServiceWithName:` 仍持有默认容器的锁；测试里补一次解锁，避免影响后续用例。
-static void ZDMDCRebalanceLock(void) {
-    id lock = [(NSObject *)ZDMOneForAll.defaultContainer valueForKey:@"lock"];
-    [lock performSelector:NSSelectorFromString(@"unlock")];
-}
-
 @interface ZDMDefaultContainerTests : XCTestCase
 
 @end
@@ -416,6 +420,156 @@ static void ZDMDCRebalanceLock(void) {
     XCTAssertEqual(factoryCalls, 1);
 }
 
+- (void)testFactoryCachesSubclassUnderRegisteredClass {
+    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+    [container registerService:@protocol(ZDMDCProbe)
+                      priority:7001
+                implementClass:ZDMDCService.class
+                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           return [ZDMDCConcreteService new];
+                       }
+             broadcastPriority:0];
+    ZDMProxy *first = (ZDMProxy *)[self probeAt:7001];
+    NSString *name = NSStringFromProtocol(@protocol(ZDMDCProbe));
+    ZDMProxy *cached = [container serviceWithName:name priority:7001 onlyFromCache:YES];
+    XCTAssertNotNil(cached.target);
+    XCTAssertEqual(first.target, cached.target);
+    XCTAssertEqualObjects([[self probeAt:7001] marker], @"service:default");
+    XCTAssertEqual(ZDMDCCreations, 1);
+    id<ZDMDCProbe> proxy = [container broadcastProxyForProtocol:@protocol(ZDMDCProbe)];
+    XCTAssertEqualObjects([proxy marker], @"service:default");
+    XCTAssertTrue([container removeService:@protocol(ZDMDCProbe) priority:7001]);
+    XCTAssertNil([proxy marker]);
+}
+
+- (void)testFactoryCannotOverwriteManualTakeover {
+    ZDMDCService *manual = [ZDMDCService new];
+    manual.tag = @"manual";
+    [ZDMOneForAll.defaultContainer registerService:@protocol(ZDMDCProbe)
+                                          priority:7001
+                                    implementClass:ZDMDCService.class
+                                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                                               [owner manualRegisterService:@protocol(ZDMDCOther) priority:7001 implementer:manual weakStore:NO];
+                                               return [ZDMDCService new];
+                                           }
+                                 broadcastPriority:0];
+    XCTAssertNil([self probeAt:7001]);
+    XCTAssertEqualObjects([[self probeAt:7001] marker], @"service:manual");
+    XCTAssertEqual(((ZDMProxy *)[ZDMOneForAll service:@protocol(ZDMDCOther) priority:7001]).target, manual);
+}
+
+- (void)testFactoryCannotPublishAfterRemoval {
+    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+    [container registerService:@protocol(ZDMDCProbe)
+                      priority:7001
+                implementClass:ZDMDCService.class
+                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           [owner removeService:@protocol(ZDMDCProbe) priority:7001];
+                           return [ZDMDCService new];
+                       }
+             broadcastPriority:0];
+    XCTAssertNil([self probeAt:7001]);
+    [ZDMOneForAll registerService:@protocol(ZDMDCProbe) priority:7001 implementClass:ZDMDCService.class];
+    XCTAssertNil([self probeAt:7001]);
+}
+
+- (void)testConcurrentRequestsShareOneFactoryExecution {
+    XCTestExpectation *entered = [self expectationWithDescription:@"first factory entered"];
+    XCTestExpectation *secondStarted = [self expectationWithDescription:@"second request started"];
+    XCTestExpectation *finished = [self expectationWithDescription:@"both requests finished"];
+    finished.expectedFulfillmentCount = 2;
+    dispatch_semaphore_t finish = dispatch_semaphore_create(0);
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0);
+    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+    [container registerService:@protocol(ZDMDCProbe)
+                      priority:7001
+                implementClass:ZDMDCService.class
+                       factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                           [entered fulfill];
+                           dispatch_semaphore_wait(finish, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+                           return [ZDMDCService new];
+                       }
+             broadcastPriority:0];
+    __block id first, second;
+    dispatch_async(queue, ^{
+        first = ((ZDMProxy *)[self probeAt:7001]).target;
+        [finished fulfill];
+    });
+    [self waitForExpectations:@[entered] timeout:3];
+    dispatch_async(queue, ^{
+        [secondStarted fulfill];
+        second = ((ZDMProxy *)[self probeAt:7001]).target;
+        [finished fulfill];
+    });
+    [self waitForExpectations:@[secondStarted] timeout:3];
+    // 保持首个工厂未完成，给第二个请求进入解析的机会。即使回归导致重复创建也释放两个请求。
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        dispatch_semaphore_signal(finish);
+        dispatch_semaphore_signal(finish);
+    });
+    [self waitForExpectations:@[finished] timeout:5];
+    XCTAssertNotNil(first);
+    XCTAssertEqual(first, second);
+    XCTAssertEqual(ZDMDCCreations, 1);
+}
+
+- (void)testThrowingFactoryAllowsRetry {
+    __block NSInteger calls = 0;
+    [ZDMOneForAll.defaultContainer registerService:@protocol(ZDMDCProbe)
+                                          priority:7001
+                                    implementClass:ZDMDCService.class
+                                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                                               if (++calls == 1) {
+                                                   @throw [NSException exceptionWithName:@"factory" reason:nil userInfo:nil];
+                                               }
+                                               return [ZDMDCService new];
+                                           }
+                                 broadcastPriority:0];
+    XCTAssertThrows([self probeAt:7001]);
+    XCTAssertNotNil([self probeAt:7001]);
+    XCTAssertEqual(calls, 2);
+}
+
+- (void)testFactoriesOnDifferentThreadsBreakCircularWait {
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0);
+    NSCondition *start = [NSCondition new];
+    __block NSInteger entered = 0;
+    XCTestExpectation *finished = [self expectationWithDescription:@"circular requests finished"];
+    finished.expectedFulfillmentCount = 2;
+    ZDMContainer *container = ZDMOneForAll.defaultContainer;
+    for (NSInteger priority = 7001; priority <= 7002; priority++) {
+        Class cls = priority == 7001 ? ZDMDCService.class : ZDMDCSecondService.class;
+        [container registerService:@protocol(ZDMDCProbe)
+                          priority:priority
+                    implementClass:cls
+                           factory:^id(ZDMContainer *owner, ZDMContext *context) {
+                               // 两个工厂都已登记，才允许相互获取服务，避免退化成同线程递归。
+                               [start lock];
+                               entered++;
+                               [start broadcast];
+                               NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
+                               while (entered < 2 && [start waitUntilDate:deadline]) {
+                                   // 唤醒后仍需检查条件，不能把一次唤醒当成另一个工厂已就绪。
+                               }
+                               BOOL ready = entered == 2;
+                               [start unlock];
+                               XCTAssertTrue(ready);
+                               if (!ready) {
+                                   return nil;
+                               }
+                               [owner service:@protocol(ZDMDCProbe) priority:priority == 7001 ? 7002 : 7001];
+                               return [cls new];
+                           }
+                 broadcastPriority:0];
+        dispatch_async(queue, ^{
+            XCTAssertNotNil([self probeAt:priority]);
+            [finished fulfill];
+        });
+    }
+    [self waitForExpectations:@[finished] timeout:5];
+    XCTAssertEqual(ZDMDCCreations, 1);
+}
+
 - (void)testInheritedContainerApisUseDefaultContainerSemantics {
     ZDMContainer *container = ZDMOneForAll.defaultContainer;
     [container registerService:@protocol(ZDMDCProbe) priority:7001 implementClass:ZDMDCService.class factory:nil broadcastPriority:1];
@@ -452,7 +606,12 @@ static void ZDMDCRebalanceLock(void) {
                          priority:7001
                    implementClass:ZDMDCService.class];
     XCTAssertThrows([ZDMOneForAll registerService:@protocol(ZDMDCProbe) priority:7001 implementClass:ZDMDCSecondService.class]);
-    ZDMDCRebalanceLock();
+    XCTestExpectation *read = [self expectationWithDescription:@"registration lock released"];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        XCTAssertTrue([[ZDMOneForAll allRegisterClasses] containsObject:ZDMDCService.class]);
+        [read fulfill];
+    });
+    [self waitForExpectations:@[read] timeout:3];
 #else
     // Release 下同优先级的不同实现类会替换旧注册，旧类不再是广播目标。
     [ZDMOneForAll registerService:@protocol(ZDMDCProbe) priority:7001 implementClass:ZDMDCService.class];
@@ -656,6 +815,13 @@ static void ZDMDCRebalanceLock(void) {
 }
 
 #pragma mark - Mach-O registration
+
+- (void)testTypedBroadcastUsesMachORegistrationOrder {
+    // 同一编译单元先注册 ClassService，后注册 HybridService；返回最后一个响应者的值。
+    [ZDMOneForAll allRegisterClasses];
+    id proxy = [ZDMOneForAll.defaultContainer broadcastProxyForProtocol:@protocol(ZDMDCClassProtocol)];
+    XCTAssertEqualObjects([proxy classMarker], @"hybrid-class");
+}
 
 - (void)testMachOClassMethodServiceReturnsTheClass {
     id service = [ZDMOneForAll service:@protocol(ZDMDCClassProtocol) priority:0];

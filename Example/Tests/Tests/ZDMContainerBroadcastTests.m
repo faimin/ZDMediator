@@ -15,11 +15,64 @@
 
 @end
 
+@protocol ZDMScopedUpdate <NSObject>
+
+- (NSInteger)zdm_update:(NSInteger)value;
+- (NSInteger)zdm_count;
+
+@end
+
+@interface ZDMIncompatibleReceiver : NSObject
+
+@property (nonatomic, assign) NSInteger calls;
+
+@end
+
+@implementation ZDMIncompatibleReceiver
+
+- (NSInteger)zdm_update:(double)value {
+    self.calls++;
+    return 1;
+}
+
+- (double)zdm_count {
+    self.calls++;
+    return 1;
+}
+
+@end
+
 @interface ZDMContainerBroadcastTests : XCTestCase
 
 @end
 
 @implementation ZDMContainerBroadcastTests
+
+- (void)testTypedProxySkipsIncompatibleArgumentAndReturnTypes {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMIncompatibleReceiver *receiver = [ZDMIncompatibleReceiver new];
+    [container manualRegisterService:@protocol(NSObject) priority:0 implementer:receiver weakStore:NO];
+    id<ZDMScopedUpdate> proxy = [container broadcastProxyForProtocol:@protocol(ZDMScopedUpdate)];
+    XCTAssertFalse([proxy respondsToSelector:@selector(zdm_update:)]);
+    XCTAssertFalse([proxy respondsToSelector:@selector(zdm_count)]);
+    XCTAssertEqual([proxy zdm_update:42], 0);
+    XCTAssertEqual([proxy zdm_count], 0);
+    XCTAssertEqual(receiver.calls, 0);
+    [container invalidate];
+}
+
+- (void)testTypedProxyReportsOnlyDeliverableSelectors {
+    ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *service = [ZDMScopedTestService new];
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:service weakStore:NO];
+    id proxy = [container broadcastProxyForProtocol:@protocol(ZDMScopedProbe)];
+    XCTAssertFalse([proxy respondsToSelector:@selector(setMarker:)]);
+    id classProxy = [container broadcastProxyForProtocol:@protocol(ZDMScopedClassChild)];
+    XCTAssertTrue([classProxy respondsToSelector:@selector(zdmScopedClassMarker)]);
+    [container manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:ZDMScopedTestService.class weakStore:NO];
+    XCTAssertFalse([proxy respondsToSelector:@selector(receive)]);
+    [container invalidate];
+}
 
 - (void)testBroadcastOrdersOnlyInitializedServices {
     ZDMContainer *container = [[ZDMContainer alloc] initWithContext:nil];

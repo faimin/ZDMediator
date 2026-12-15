@@ -225,29 +225,43 @@
                                   weakStore:NO];
 
         dispatch_group_t group = dispatch_group_create();
-        dispatch_group_t readyGroup = dispatch_group_create();
-        dispatch_semaphore_t startSemaphore = dispatch_semaphore_create(0);
+        NSCondition *start = [NSCondition new];
         dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
         NSMutableArray *tigers = [[NSMutableArray alloc] init];
         for (NSInteger tigerIndex = 0; tigerIndex < 8; tigerIndex++) {
             [tigers addObject:[ZDTiger new]];
         }
+        __block NSUInteger remaining = tigers.count;
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
         for (ZDTiger *tiger in tigers) {
-            dispatch_group_enter(readyGroup);
             dispatch_group_async(group, queue, ^{
-                dispatch_group_leave(readyGroup);
-                dispatch_semaphore_wait(startSemaphore, DISPATCH_TIME_FOREVER);
+                // 最后到达的任务唤醒其余任务，避免高优先级线程等主线程逐个发送信号量。
+                [start lock];
+                remaining--;
+                if (remaining == 0) {
+                    [start broadcast];
+                }
+                while (remaining > 0) {
+                    if (![start waitUntilDate:deadline]) {
+                        break;
+                    }
+                }
+                BOOL ready = remaining == 0;
+                [start unlock];
+                XCTAssertTrue(ready, @"并发注册任务未全部就绪");
+
+                // 只同步起点，注册本身必须在锁外并发执行。
                 [ZDMOneForAll manualRegisterService:@protocol(AnimalProtocol)
                                            priority:priority
                                         implementer:tiger
                                           weakStore:YES];
             });
         }
-        dispatch_group_wait(readyGroup, DISPATCH_TIME_FOREVER);
-        for (NSInteger tigerIndex = 0; tigerIndex < tigers.count; tigerIndex++) {
-            dispatch_semaphore_signal(startSemaphore);
-        }
-        dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+        XCTestExpectation *finished = [self expectationWithDescription:@"并发弱注册完成"];
+        dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+            [finished fulfill];
+        });
+        [self waitForExpectations:@[finished] timeout:5];
 
         id service = [ZDMOneForAll serviceWithName:NSStringFromProtocol(@protocol(AnimalProtocol))
                                           priority:priority

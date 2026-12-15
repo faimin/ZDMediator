@@ -15,7 +15,8 @@
     NSMutableDictionary<NSString *, NSMutableOrderedSet<NSNumber *> *> *_servicePriorities;
     /// { key(className): ZDMServiceItem }，同一个类注册多个协议时共享实例。
     NSMutableDictionary<NSString *, ZDMServiceItem *> *_instanceItems;
-    BOOL _invalidated;
+    // 只有失效标志会被服务代理跨线程读取；注册表、缓存和清理队列仍只在主线程操作。
+    _Atomic(BOOL) _invalidated;
     NSUInteger _registrationOrder;
     NSMutableSet<NSString *> *_creatingClasses;
     NSUInteger _activityDepth;
@@ -113,6 +114,10 @@
     return [self zdm_checkThread] && !_invalidated;
 }
 
+- (BOOL)zdm_acceptsProxyCalls {
+    return !_invalidated;
+}
+
 - (NSString *)zdm_key:(NSString *)name priority:(NSInteger)priority {
     return [NSString stringWithFormat:@"%@--->%ld", name, (long)priority];
 }
@@ -157,7 +162,9 @@
     NSString *key = [self zdm_key:box.protocolName priority:box.priority];
     NSString *className = NSStringFromClass(box.cls);
     ZDMServiceBox *previous = _serviceBoxes[key];
-    if (previous && previous.cls != box.cls) {
+    // Release 允许替换创建策略。先移除旧 key，只有最后一个别名消失才淘汰类缓存。
+    // 手动注册同类时由调用方接管缓存，以保留同一对象的持有方式与弱清理身份。
+    if (previous && (previous.cls != box.cls || box.autoInit)) {
         [self removeService:NSProtocolFromString(previous.protocolName) priority:previous.priority];
     }
     _serviceBoxes[key] = box;
@@ -215,20 +222,19 @@
             } else {
                 object = [[box.cls alloc] init];
             }
-            // 工厂可能改写注册，已失去归属的创建结果不能再运行 setup。
-            if (object && !_invalidated && _serviceBoxes[key] == box && [object respondsToSelector:@selector(zdm_setup)]) {
+            // 工厂可能经另一个协议接管同类缓存。先检查归属，避免给即将丢弃的对象注册通知等资源。
+            if (object && [self zdm_canPublish:object box:box key:key className:className] && [object respondsToSelector:@selector(zdm_setup)]) {
                 [object zdm_setup];
             }
             if (object) {
                 // 工厂/setup 也可能经同类的其他协议接管共享缓存，发布前必须一并核对。
-                id cached = _instanceItems[className].obj;
-                if (_invalidated || _serviceBoxes[key] != box || (cached && cached != object)) {
+                if (![self zdm_canPublish:object box:box key:key className:className]) {
                     // 工厂/setup 可以把同一对象手动接管到新注册；只清理确实无主的结果。
                     if (![self zdm_ownsObject:object]) {
                         [_pendingDisposals addObject:object];
                     }
                     object = nil;
-                } else if (!cached) {
+                } else if (!_instanceItems[className].obj) {
                     _instanceItems[className] = [ZDMServiceItem itemWithStrongObj:object weakObj:nil];
                 }
             }
@@ -237,11 +243,17 @@
             [self zdm_endActivity];
         }
         // 退出活动时会执行延迟清理，它可能移除刚发布的结果或使容器失效。
-        if (object && (_invalidated || _instanceItems[className].obj != object)) {
+        if (object && (_invalidated || _serviceBoxes[key] != box || _instanceItems[className].obj != object)) {
             object = nil;
         }
     }
-    return object ? [ZDMProxy proxyWithTarget:object] : nil;
+    return object ? [[ZDMProxy alloc] initWithTarget:object container:self protocol:NSProtocolFromString(box.protocolName)] : nil;
+}
+
+/// 工厂和 setup 都能重入；只有注册和共享缓存仍属于本次创建时，才允许继续。
+- (BOOL)zdm_canPublish:(id)object box:(ZDMServiceBox *)box key:(NSString *)key className:(NSString *)className {
+    id cached = _instanceItems[className].obj;
+    return !_invalidated && _serviceBoxes[key] == box && (!cached || cached == object);
 }
 
 /// 父容器只读取服务，不会因为子容器的访问而改变自己的生命周期状态。
@@ -271,14 +283,13 @@
         value.registrationOrder = _registrationOrder++;
         value;
     });
-    // 手动替换的表写入、实例所有权和弱清理 token 作为同一个活动完成。
+    // 手动替换的表写入、实例所有权和弱清理作为同一个活动完成。
     [self zdm_beginActivity];
     @try {
         [self zdm_storeBox:box];
-        NSString *key = [self zdm_key:box.protocolName priority:priority];
         NSString *className = NSStringFromClass(box.cls);
         ZDMServiceItem *previousItem = _instanceItems[className];
-        // 同一个对象以相同持有方式注册多个别名时复用缓存项，别名的清理回调才能共享同一个身份。
+        // 同一对象的同种持有方式复用缓存项；更换对象或强弱方式都让先前的析构回调失效。
         BOOL reusable = object == previousItem.obj && (weakStore ? previousItem.weakObj == object : previousItem.strongObj == object);
         if (!reusable) {
             id previous = [previousItem detachObject];
@@ -288,22 +299,33 @@
                 [self zdm_drainDisposals];
             }
         }
-        if (weakStore && !object_isClass(object)) {
-            // 同类多协议共享缓存；还须核对缓存项身份，防止旧弱对象删除已指向新实例的别名。
+        if (!reusable && weakStore && !object_isClass(object)) {
+            // 同类的手动别名一起转移到新缓存项，每个缓存项只安装一次析构回调。
             ZDMServiceItem *registeredItem = _instanceItems[className];
             __weak typeof(self) weakSelf = self;
             // 析构可能发生在后台，切回主队列后还需核对当前注册归属。
             [object zdm_onDealloc:^(id target) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    ZDMContainer *owner = weakSelf;
-                    if (owner && !owner->_invalidated && owner->_serviceBoxes[key] == box && owner->_instanceItems[className] == registeredItem) {
-                        [owner removeService:protocol priority:priority];
-                    }
+                    [weakSelf zdm_removeWeakAliasesForClassName:className item:registeredItem];
                 });
             }];
         }
     } @finally {
         [self zdm_endActivity];
+    }
+}
+
+- (void)zdm_removeWeakAliasesForClassName:(NSString *)className item:(ZDMServiceItem *)item {
+    // A、B 先后弱注册同类的不同实例时，A 的旧回调已过期，B 的回调负责清理整个别名组。
+    if (_invalidated || _instanceItems[className] != item) {
+        return;
+    }
+    // removeService: 会修改反向索引，因此遍历快照。保留能自行创建下一实例的类和工厂注册。
+    for (NSString *key in _classKeys[className].allObjects) {
+        ZDMServiceBox *box = _serviceBoxes[key];
+        if (!box.autoInit) {
+            [self removeService:NSProtocolFromString(box.protocolName) priority:box.priority];
+        }
     }
 }
 

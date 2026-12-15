@@ -13,7 +13,7 @@
 #import "ZDMBroadcastProxy+Private.h"
 
 // 递归读取可选/必选的实例方法和类方法，空容器也能保持完整参数与返回类型。
-static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector) {
+NSMethodSignature *ZDMProtocolSignature(Protocol *protocol, SEL selector) {
     for (NSNumber *instance in @[@YES, @NO]) {
         for (NSNumber *required in @[@YES, @NO]) {
             struct objc_method_description method = protocol_getMethodDescription(protocol, selector, required.boolValue, instance.boolValue);
@@ -26,10 +26,39 @@ static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector
     Protocol *__unsafe_unretained *parents = protocol_copyProtocolList(protocol, &count);
     NSMethodSignature *signature = nil;
     for (unsigned int i = 0; i < count && !signature; i++) {
-        signature = zdm_protocolSignature(parents[i], selector);
+        signature = ZDMProtocolSignature(parents[i], selector);
     }
     free(parents);
     return signature;
+}
+
+// SEL 不包含参数和返回类型。跨协议广播时，即使两个类型等长也可能使用不同的寄存器传参。
+static BOOL zdm_signaturesMatch(NSMethodSignature *expected, NSMethodSignature *actual) {
+    if (!expected || !actual || expected.numberOfArguments != actual.numberOfArguments ||
+        strcmp(expected.methodReturnType, actual.methodReturnType) != 0) {
+        return NO;
+    }
+    // 前两个隐式参数为 self 和 _cmd，只比较业务参数。
+    for (NSUInteger i = 2; i < expected.numberOfArguments; i++) {
+        if (strcmp([expected getArgumentTypeAtIndex:i], [actual getArgumentTypeAtIndex:i]) != 0) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+/// 类型化广播只使用快照中的现有目标，不为类对象创建实例。查询能力与实际投递共用同一判断。
+static id zdm_typedReceiver(id object, SEL selector, NSMethodSignature *signature) {
+    if ([object respondsToSelector:selector] && zdm_signaturesMatch(signature, [object methodSignatureForSelector:selector])) {
+        return object;
+    }
+    if (!object_isClass(object)) {
+        Class cls = [object class];
+        if ([cls respondsToSelector:selector] && zdm_signaturesMatch(signature, [cls methodSignatureForSelector:selector])) {
+            return cls;
+        }
+    }
+    return nil;
 }
 
 @interface ZDMBroadcastProxy ()
@@ -88,6 +117,18 @@ static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector
 }
 
 - (BOOL)respondsToSelector:(SEL)aSelector {
+    if (self.interfaceProtocol) {
+        NSMethodSignature *signature = ZDMProtocolSignature(self.interfaceProtocol, aSelector);
+        if (!signature) {
+            return NO;
+        }
+        for (id object in [self zdm_targets]) {
+            if (zdm_typedReceiver(object, aSelector, signature)) {
+                return YES;
+            }
+        }
+        return NO;
+    }
     for (id obj in [self zdm_targets]) {
         if ([obj respondsToSelector:aSelector]) {
             return YES;
@@ -100,7 +141,7 @@ static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)sel {
     if (self.interfaceProtocol) {
-        return zdm_protocolSignature(self.interfaceProtocol, sel);
+        return ZDMProtocolSignature(self.interfaceProtocol, sel);
     }
     NSMethodSignature *signature = nil;
     for (id obj in [self zdm_targets]) {
@@ -137,10 +178,18 @@ static NSMethodSignature *zdm_protocolSignature(Protocol *protocol, SEL selector
     }
     @try {
         for (id obj in [self zdm_targets]) {
-            if (self.interfaceProtocol && ![container zdm_canDeliver]) {
-                break;
-            }
             SEL selector = invocation.selector;
+            if (self.interfaceProtocol) {
+                if (![container zdm_canDeliver]) {
+                    break;
+                }
+                id receiver = zdm_typedReceiver(obj, selector, invocation.methodSignature);
+                // 目标可以自定义 respondsToSelector: 或签名查询，并在其中触发失效。
+                if (receiver && [container zdm_canDeliver]) {
+                    [invocation invokeWithTarget:receiver];
+                }
+                continue;
+            }
             if ([obj respondsToSelector:selector]) {
                 [invocation invokeWithTarget:obj];
             } else if (object_isClass(obj)) {

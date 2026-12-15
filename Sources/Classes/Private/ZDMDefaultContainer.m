@@ -21,6 +21,27 @@
 #import "ZDMEventResponder.h"
 #import "ZDMLock.h"
 
+/// 同一注册类的一轮工厂创建。注册表锁只保护创建记录，不跨越工厂、setup 或等待。
+@interface ZDMFactoryCreation : NSObject
+
+@property (nonatomic, strong) NSThread *owner;
+@property (nonatomic, strong) dispatch_group_t completion;
+
+@end
+
+@implementation ZDMFactoryCreation
+
+- (instancetype)init {
+    if (self = [super init]) {
+        _owner = NSThread.currentThread;
+        _completion = dispatch_group_create();
+        dispatch_group_enter(_completion);
+    }
+    return self;
+}
+
+@end
+
 @interface ZDMDefaultContainer ()
 
 /// { key(protocol+priority): ZDMServiceBox }
@@ -87,6 +108,10 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     dispatch_once_t _proxyLoadToken;
     BOOL _proxyDidLoad;
     NSUInteger _registrationOrder;
+    // 工厂按注册类共享：多个协议命中同一类时，只有首个请求负责创建。
+    NSMutableDictionary<NSString *, ZDMFactoryCreation *> *_factoryCreations;
+    // 只记录正在同步等待的线程，不记录嵌套调用；同一线程可以负责多个不同类的创建。
+    NSMapTable<NSThread *, ZDMFactoryCreation *> *_waitingThreads;
 }
 
 // App 兼容策略只保留历史调用语义，索引和锁都属于默认容器自己。
@@ -100,6 +125,8 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
         _instanceDict = [NSMutableDictionary new];
         _registrationTokenDict = [NSMutableDictionary new];
         _serviceResponderDict = [NSMutableDictionary new];
+        _factoryCreations = [NSMutableDictionary new];
+        _waitingThreads = [NSMapTable strongToStrongObjectsMapTable];
         _broadcastProxy = [[ZDMBroadcastProxy alloc] initWithContainer:self protocol:nil];
     }
     return self;
@@ -191,7 +218,9 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
                     NSString *aClassName = NSStringFromClass(aClass);
                     NSString *bClassName = [NSString stringWithUTF8String:item.value];
                     if (![aClassName isEqualToString:bClassName]) {
+                        [lock unlock];
                         NSAssert3(NO, @"❌ >>>>> 同一Protocol下有多个类注册了相同的Priority => %d, Class => [%@, %@] ", item.priority, aClassName, bClassName);
+                        continue;
                     }
                 }
 #endif
@@ -205,6 +234,8 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
                 }
                 // Mach-O 类注册不拥有弱注册 token，因此接管 key 时需要无条件使历史 token 失效。
                 mediator.registrationTokenDict[protocolPriorityKey] = nil;
+                // 和手动注册共享顺序，不能把字典枚举顺序当作 Mach-O 的扫描顺序。
+                serviceBox.registrationOrder = _registrationOrder++;
                 // storeMap中有可能已经存在serviceBox了，不过用自动注册信息覆盖。
                 storeMap[protocolPriorityKey] = serviceBox;
 
@@ -914,30 +945,89 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     return serviceInstance;
 }
 
-/// 默认容器可在任意线程使用，所以按线程记录正在执行的工厂；同一线程重入同一个类时视为循环依赖。
-- (id)_instanceFromFactoryOfBox:(ZDMServiceBox *)innerBox {
-    NSMutableDictionary *threadInfo = NSThread.currentThread.threadDictionary;
-    NSString *threadKey = [NSString stringWithFormat:@"ZDMDefaultContainer.creating.%p", self];
-    NSMutableSet<NSString *> *creatingClasses = threadInfo[threadKey];
-    if (!creatingClasses) {
-        creatingClasses = [[NSMutableSet alloc] init];
-        threadInfo[threadKey] = creatingClasses;
+/// 在锁内沿“线程正在等待的创建任务”查找依赖环，同时覆盖同线程重入和跨线程互等。
+/// 例如线程 A 正等 B 的工厂，B 又请求 A 的服务。若允许 B 加入等待，两个工厂都无法返回。
+- (BOOL)_wouldWaitForSelf:(ZDMFactoryCreation *)creation {
+    NSThread *thread = creation.owner;
+    while (thread) {
+        if (thread == NSThread.currentThread) {
+            return YES;
+        }
+        thread = [_waitingThreads objectForKey:thread].owner;
     }
+    return NO;
+}
 
+- (id)_instanceFromFactoryOfBox:(ZDMServiceBox *)innerBox {
+    NSString *key = zdmStoreKey(innerBox.protocolName, @(innerBox.priority));
     NSString *clsName = NSStringFromClass(innerBox.cls);
-    if ([creatingClasses containsObject:clsName]) {
-        ZDMLog(@"❌ >>>>> detected a circular creation of class: (%@)", clsName);
+    [_lock lock];
+    if (_registerInfoDict[key] != innerBox) {
+        [_lock unlock];
         return nil;
     }
-
-    [creatingClasses addObject:clsName];
-    @try {
-        return innerBox.factory(self, self.context);
-    } @finally {
-        [creatingClasses removeObject:clsName];
-        if (!creatingClasses.count) {
-            threadInfo[threadKey] = nil;
+    // 首次查缓存和进入此方法之间，另一个请求可能已经完成创建。
+    ZDMServiceItem *previous = _instanceDict[clsName];
+    id cached = previous.obj;
+    if (cached && !object_isClass(cached)) {
+        [_lock unlock];
+        return cached;
+    }
+    ZDMFactoryCreation *creation = _factoryCreations[clsName];
+    if (creation) {
+        if ([self _wouldWaitForSelf:creation]) {
+            [_lock unlock];
+            ZDMLog(@"detected a circular creation of class: (%@)", clsName);
+            return nil;
         }
+        // 检查环和登记等待必须在同一临界区内，否则双方都可能看到对方尚未等待。
+        [_waitingThreads setObject:creation forKey:NSThread.currentThread];
+        [_lock unlock];
+
+        // 创建者需要重新获取注册表锁才能发布。醒来后从当前注册读取，不能直接返回旧工厂结果。
+        dispatch_group_wait(creation.completion, DISPATCH_TIME_FOREVER);
+        [_lock lock];
+        [_waitingThreads removeObjectForKey:NSThread.currentThread];
+        id result = _registerInfoDict[key] == innerBox ? _instanceDict[clsName].obj : nil;
+        [_lock unlock];
+        return result;
+    }
+    creation = [ZDMFactoryCreation new];
+    _factoryCreations[clsName] = creation;
+    [_lock unlock];
+
+    @try {
+        id object = innerBox.factory(self, self.context);
+        if (!object) {
+            return nil;
+        }
+        // box 防止同一协议被移除或重注册；previous 防止其他协议接管同类缓存。
+        // setup 可能注册通知等外部资源，所以执行前就要排除已被接管的结果。
+        [_lock lock];
+        BOOL current = _registerInfoDict[key] == innerBox && _instanceDict[clsName] == previous;
+        [_lock unlock];
+        if (current && [object respondsToSelector:@selector(zdm_setup)]) {
+            [object zdm_setup];
+        }
+
+        ZDMServiceItem *item = [ZDMServiceItem itemWithStrongObj:object weakObj:nil];
+        [_lock lock];
+        // setup 本身也可重入。二次校验与写缓存不能分开，否则会覆盖并发提交的手动注册。
+        current = current && _registerInfoDict[key] == innerBox && _instanceDict[clsName] == previous;
+        if (current) {
+            // 与查询、广播和移除使用同一个注册类键，工厂可以返回其子类。
+            _instanceDict[clsName] = item;
+        }
+        [_lock unlock];
+        return current ? object : nil;
+    } @finally {
+        // 失败和异常也结束本轮，等待者不接收半成品，后续调用可以重试。
+        [_lock lock];
+        // 等待者尚未醒来时仍指向本轮记录。先断开 owner，避免被误判为下一轮的依赖。
+        creation.owner = nil;
+        _factoryCreations[clsName] = nil;
+        [_lock unlock];
+        dispatch_group_leave(creation.completion);
     }
 }
 
@@ -952,7 +1042,7 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     BOOL needInitialize = NO;
     if (innerBox.factory) {
         // 经公开接口注册的工厂优先于类创建方法和默认初始化。
-        instanceOrCls = [self _instanceFromFactoryOfBox:innerBox];
+        return [self _instanceFromFactoryOfBox:innerBox];
     } else if (innerBox.isAllClsMethod) {
         instanceOrCls = aCls;
     } else if ([aCls respondsToSelector:@selector(zdm_createInstance:)]) {
@@ -991,7 +1081,6 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
     __auto_type mediator = self;
     BOOL updateProxy = NO;
     [mediator.lock lock];
-    box.registrationOrder = _registrationOrder++;
     NSMutableOrderedSet<NSNumber *> *orderSet = mediator.priorityDict[serviceName];
     if (!orderSet) {
         orderSet = [[NSMutableOrderedSet alloc] init];
@@ -1002,9 +1091,13 @@ NS_INLINE ZDMServiceItem *zdmRemoveServiceKeyFromClass(
         Class aClass = mediator.registerInfoDict[zdmStoreKey(serviceName, priorityNum)].cls;
         NSString *aClassName = NSStringFromClass(aClass);
         NSString *bClassName = NSStringFromClass(box.cls);
+        // 断言可能被调用方捕获，不能让后续线程永远等着这把锁。
+        [mediator.lock unlock];
         NSAssert4(NO, @"❌ >>>>> service被不同class注册了相同priority,请修改 => priority: %ld, serviceName: %@, aClassName: %@, bClassName: %@", box.priority, serviceName, aClassName, bClassName);
+        return;
     }
 #endif
+    box.registrationOrder = _registrationOrder++;
     [orderSet addObject:priorityNum];
     [orderSet sortUsingComparator:^NSComparisonResult(NSNumber * _Nonnull obj1, NSNumber * _Nonnull obj2) {
         NSComparisonResult result = obj1.integerValue >= obj2.integerValue ? NSOrderedAscending : NSOrderedDescending;

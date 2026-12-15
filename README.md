@@ -1,6 +1,6 @@
 # ZDMediator
 
-[![Platform](https://img.shields.io/badge/Platform-iOS_12%2B_|_macOS_10.13%2B_|_tvOS_12%2B_|_watchOS_5%2B_|_visionOS_1%2B-blue?style=flat&logo=apple&logoColor=white)](https://github.com/faimin/ZDMediator)
+[![Platform](https://img.shields.io/badge/Platform-iOS_15%2B_|_macOS_10.13%2B_|_tvOS_12%2B_|_watchOS_5%2B_|_visionOS_1%2B-blue?style=flat&logo=apple&logoColor=white)](https://github.com/faimin/ZDMediator)
 [![Version](https://img.shields.io/cocoapods/v/ZDMediator.svg?style=flat)](https://cocoapods.org/pods/ZDMediator)
 [![License](https://img.shields.io/cocoapods/l/ZDMediator.svg?style=flat)](https://cocoapods.org/pods/ZDMediator)
 [![CI](https://github.com/faimin/ZDMediator/actions/workflows/ci.yml/badge.svg)](https://github.com/faimin/ZDMediator/actions/workflows/ci.yml)
@@ -18,6 +18,9 @@ To run the example project, clone the repo, and run `pod install` from the Examp
 - Swift: `Example/Tests/Tests/Test.swift`
 
 ## Requirements
+
+- CocoaPods：iOS 15+、macOS 10.15+。
+- Swift Package Manager（Swift tools 5.10+）：iOS 15+、macOS 10.13+、tvOS 12+、watchOS 5+、visionOS 1+。
 
 ## Installation
 
@@ -394,7 +397,9 @@ ZDMContainer *room = [[ZDMContainer alloc] initWithContext:context parent:ZDMOne
 id<AppConfig> config = [room service:@protocol(AppConfig) priority:0]; // 房间未注册时取 App 默认容器里的服务
 ```
 
-广播/工厂内请求失效会立即拒绝新访问并停止后续投递，已进入的调用正常退出后再完成清理。重复请求不重复 dispose，各次完成回调各执行一次。完成不等于外部强持有对象已经物理释放。旧代理在失效后不再访问模块；声明内的空目标方法按完整协议签名安全返回零值。
+广播或工厂内请求失效会立即拒绝新访问并停止后续投递，已进入的广播和工厂退出后再完成清理。重复请求不重复 dispose，各次完成回调各执行一次。完成不等于外部强持有对象已经物理释放。普通容器创建的服务代理和广播代理在所属容器失效后不再访问模块；协议声明内的空目标方法按完整签名返回零值。回退获得的服务代理属于父容器。
+
+类型化广播允许跨协议投递，但目标的参数和返回类型必须与广播协议匹配。同名但签名不匹配的方法会被跳过。工厂并发创建、弱引用替换和代理失效的实现说明见[架构与生命周期](docs/container/architecture.md)。
 
 Swift 接口为 `register(_:priority:implementation:factory:broadcastPriority:)`、`service(_:priority:)` 和 `invalidate(completion:)`。容器内相同类的多个协议共享实例，不同容器的实例独立。
 

@@ -1,6 +1,7 @@
 #import "ZDMContainer.h"
 #import "ZDMServiceBox.h"
 #import "ZDMServiceItem.h"
+#import "ZDMProxy.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -16,6 +17,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)zdm_beginActivity;
 - (void)zdm_endActivity;
 - (BOOL)zdm_canDeliver;
+/// 服务方法可从其他线程调用；代理只读失效标志，不访问主线程注册表。
+- (BOOL)zdm_acceptsProxyCalls;
+
+@end
+
+@interface ZDMProxy (Container)
+
+- (instancetype)initWithTarget:(id)target container:(ZDMContainer *)container protocol:(Protocol * _Nullable)protocol;
 
 @end
 

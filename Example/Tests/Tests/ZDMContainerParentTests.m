@@ -192,6 +192,32 @@
     [room invalidate];
 }
 
+- (void)testWeakReplacementRemovesAllManualAliasesButPreservesFactory {
+    ZDMContainer *parent = [[ZDMContainer alloc] initWithContext:nil];
+    ZDMScopedTestService *fallback = [ZDMScopedTestService new];
+    [parent manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:fallback weakStore:NO];
+    [parent manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:fallback weakStore:NO];
+    ZDMContainer *child = [[ZDMContainer alloc] initWithContext:nil parent:parent];
+    [child registerService:@protocol(ZDMScopedOther) priority:0 implementClass:ZDMScopedTestService.class factory:nil broadcastPriority:0];
+    @autoreleasepool {
+        ZDMScopedTestService *first = [ZDMScopedTestService new];
+        ZDMScopedTestService *second = [ZDMScopedTestService new];
+        [child manualRegisterService:@protocol(ZDMScopedProbe) priority:0 implementer:first weakStore:YES];
+        [child manualRegisterService:@protocol(ZDMScopedAlias) priority:0 implementer:second weakStore:YES];
+        XCTAssertEqual(((ZDMProxy *)[child service:@protocol(ZDMScopedProbe) priority:0]).target, second);
+    }
+    XCTestExpectation *drained = [self expectationWithDescription:@"weak cleanup"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [drained fulfill];
+    });
+    [self waitForExpectations:@[drained] timeout:5];
+    XCTAssertEqual(((ZDMProxy *)[child service:@protocol(ZDMScopedProbe) priority:0]).target, fallback);
+    XCTAssertEqual(((ZDMProxy *)[child service:@protocol(ZDMScopedAlias) priority:0]).target, fallback);
+    XCTAssertNotNil([child service:@protocol(ZDMScopedOther) priority:0]);
+    [child invalidate];
+    [parent invalidate];
+}
+
 - (void)testFactoryInChildResolvesParentDependency {
     // 房间服务的典型用法：工厂通过所属容器取 App 级依赖，不必访问全局单例。
     ZDMContext *appContext = [ZDMContext new];

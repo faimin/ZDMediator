@@ -14,6 +14,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  example-tests:
+    name: Example Tests (${{ matrix.configuration }})
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    defaults:
+      run:
+        working-directory: Example
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install example dependencies
+        run: pod install
+
+      - name: Run XCTest and Swift Testing
+        run: |
+          set -eo pipefail
+          DEVICE_ID=$(xcrun simctl list devices available -j | ruby -rjson -e '
+            devices = JSON.parse(STDIN.read).fetch("devices")
+            phones = devices.select { |runtime, _| runtime.include?(".iOS-") }.values.flatten
+            puts phones.find { |device| device.fetch("name").start_with?("iPhone") }.fetch("udid")
+          ')
+          xcodebuild test \
+            -workspace ZDMediator.xcworkspace \
+            -scheme ZDRouter-Example \
+            -configuration "${{ matrix.configuration }}" \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+            -parallel-testing-enabled NO
+
   cocoapods-lint:
     name: CocoaPods Lint
     runs-on: macos-latest
